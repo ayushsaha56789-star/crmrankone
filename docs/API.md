@@ -122,6 +122,52 @@ All lead reads are limited by the caller's **data scope** (`own` / `team` / `org
 | DELETE | `/leads/:id`          | `leads:delete`                             | —                                                                                                                    | `204`                                                                                  |
 | GET    | `/leads/:id/activity` | `leads:view`                               | —                                                                                                                    | `ActivityDTO[]` (newest first, max 100)                                                |
 
+Leads also accept `companyId` (create/update) and filter by `companyId` (list). Linking a company copies its name into `companyName` and keeps it in sync on renames; typing a different `companyName` on a linked lead unlinks it. The company must be one the caller can see (`companies:view` + scope), otherwise `400` on `companyId`. Deleting a lead deletes its notes and tasks.
+
+### Companies (`/companies`)
+
+Scoped like leads (owner or creator in the caller's data scope); out of scope is `404`.
+
+| Method | Path                      | Auth               | Body / Query                                                               | Response                                                                                                  |
+| ------ | ------------------------- | ------------------ | -------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------- |
+| GET    | `/companies`              | `companies:view`   | `CompanyListQuery`: `page, limit, sortBy, q, industry, size, ownerId, tag` | `Paginated<CompanyDTO>` (`leadCount` counts only leads the caller can see)                                |
+| GET    | `/companies/industries`   | `companies:view`   | —                                                                          | `string[]` (industries in use)                                                                            |
+| POST   | `/companies`              | `companies:manage` | `CompanyCreateInput` (`domain` is filled from `website` when empty)        | `201 CompanyDTO`. `409` (`details.field = 'domain'`) when the domain exists in the workspace.             |
+| GET    | `/companies/:id`          | `companies:view`   | —                                                                          | `CompanyDTO`                                                                                              |
+| PATCH  | `/companies/:id`          | `companies:manage` | `CompanyUpdateInput`                                                       | `CompanyDTO`. Renames update linked leads' `companyName`.                                                 |
+| DELETE | `/companies/:id`          | `companies:manage` | —                                                                          | `204`. Linked leads are unlinked (they keep the name as text); the company's notes and tasks are deleted. |
+| GET    | `/companies/:id/activity` | `companies:view`   | —                                                                          | `ActivityDTO[]`                                                                                           |
+
+People at a company: `GET /leads?companyId=<id>`.
+
+### Tasks (`/tasks`)
+
+A task is visible when its assignee or creator is in the caller's data scope. `related` (a lead or company) must be visible to the caller.
+
+| Method | Path             | Auth           | Body / Query                                                                                                                                                                      | Response                                                                               |
+| ------ | ---------------- | -------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------- |
+| GET    | `/tasks`         | `tasks:view`   | `TaskListQuery`: `status (open·done·all), assignee (ids, me, unassigned), type, priority, relatedType, relatedId, due (overdue·none·any), dueFrom, dueTo, q, sortBy, page, limit` | `Paginated<TaskDTO>`; `sortBy=dueAt:asc` (default) puts undated tasks last             |
+| GET    | `/tasks/summary` | `tasks:view`   | `dayEnd` = end of the user's local today                                                                                                                                          | `TaskSummary` for open tasks assigned to the caller                                    |
+| POST   | `/tasks`         | `tasks:manage` | `TaskCreateInput` (assignee defaults to the caller)                                                                                                                               | `201 TaskDTO`. `400` on `related` / `assigneeId` / `remindAt` (must be in the future). |
+| GET    | `/tasks/:id`     | `tasks:view`   | —                                                                                                                                                                                 | `TaskDTO`                                                                              |
+| PATCH  | `/tasks/:id`     | `tasks:manage` | `TaskUpdateInput`, incl. `status: 'done' \| 'open'`                                                                                                                               | `TaskDTO`. A new `remindAt` re-arms the reminder.                                      |
+| DELETE | `/tasks/:id`     | `tasks:manage` | —                                                                                                                                                                                 | `204`                                                                                  |
+
+`dueFrom`/`dueTo` are half-open (`dueFrom <= dueAt < dueTo`). All-day tasks store the end of the chosen local day. **Reminders:** a loop in every API instance emails the assignee (or creator) when `remindAt` passes. Each task is claimed atomically, so a reminder goes out once even with several instances; failures are retried up to 3 times.
+
+### Notes (`/notes`)
+
+Notes live on a lead or a company and inherit its access: reading needs the parent's view permission and scope; writing needs `leads:update` / `companies:manage`. Only the author can edit the body; the author or an org-scoped editor can delete. Notes on records you can't see are `404`.
+
+| Method | Path         | Body / Query                                             | Response                                                                 |
+| ------ | ------------ | -------------------------------------------------------- | ------------------------------------------------------------------------ |
+| GET    | `/notes`     | `parentType, parentId, page, limit`                      | `Paginated<NoteDTO>` (pinned first, newest first; `canEdit`/`canDelete`) |
+| POST   | `/notes`     | `NoteCreateInput` (`parentType, parentId, body, pinned`) | `201 NoteDTO`                                                            |
+| PATCH  | `/notes/:id` | `{ body?, pinned? }`                                     | `NoteDTO` (`editedAt` set on body edits)                                 |
+| DELETE | `/notes/:id` | —                                                        | `204`                                                                    |
+
+`body` is HTML from the editor; the server sanitises it against `NOTE_ALLOWED_TAGS` (scripts, event handlers, styles and non-http(s)/mailto links are removed; links get `target="_blank" rel="noopener noreferrer nofollow"`) and stores a plain-text copy in `text`.
+
 ### Dashboard (`/dashboard`)
 
 | Method | Path                 | Auth         | Response                               |

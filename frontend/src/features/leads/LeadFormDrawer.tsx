@@ -2,7 +2,7 @@ import { zodResolver } from '@hookform/resolvers/zod';
 import { LEAD_SOURCE_LABELS, LEAD_SOURCES, leadCreateSchema, type LeadDTO } from '@rankone/shared';
 import { AtSign, Globe, Link as LinkIcon, Phone } from 'lucide-react';
 import { useEffect } from 'react';
-import { Controller, useForm } from 'react-hook-form';
+import { Controller, useForm, useWatch } from 'react-hook-form';
 import { useNavigate } from 'react-router';
 import { toast } from 'sonner';
 import type { z } from 'zod';
@@ -10,13 +10,15 @@ import { Button } from '@/components/ui/button';
 import { Drawer } from '@/components/ui/dialog';
 import { Field } from '@/components/ui/field';
 import { Input, NativeSelect, Textarea } from '@/components/ui/input';
+import { CompanyCombobox } from '@/features/companies/CompanyCombobox';
 import { useOwnerOptions } from '@/features/settings/api';
+import { usePermission } from '@/hooks/usePermission';
 import { useAuth } from '@/lib/auth-store';
 import { handleFormError } from '@/lib/form';
 import { useCreateLead, useUpdateLead } from './api';
 import { useLeadStatuses } from './hooks';
 import { TagInput } from './TagInput';
-import { useLeadDrawer } from './lead-drawer-store';
+import { useLeadDrawer, type LeadPrefill } from './lead-drawer-store';
 
 type FormInput = z.input<typeof leadCreateSchema>;
 type FormOutput = z.output<typeof leadCreateSchema>;
@@ -28,6 +30,7 @@ const FIELDS = [
   'phone',
   'title',
   'companyName',
+  'companyId',
   'website',
   'linkedinUrl',
   'status',
@@ -40,14 +43,20 @@ const FIELDS = [
   'description',
 ] as const;
 
-function toDefaults(lead: LeadDTO | null, status: string, meId: string | undefined): FormInput {
+function toDefaults(
+  lead: LeadDTO | null,
+  status: string,
+  meId: string | undefined,
+  prefill: LeadPrefill = {},
+): FormInput {
   return {
     firstName: lead?.firstName ?? '',
     lastName: lead?.lastName ?? '',
     email: lead?.email ?? '',
     phone: lead?.phone ?? '',
     title: lead?.title ?? '',
-    companyName: lead?.companyName ?? '',
+    companyName: lead ? (lead.companyName ?? '') : (prefill.companyName ?? ''),
+    companyId: lead ? (lead.company?.id ?? null) : (prefill.companyId ?? null),
     website: lead?.website ?? '',
     linkedinUrl: lead?.linkedinUrl ?? '',
     status: lead?.status ?? status,
@@ -62,7 +71,8 @@ function toDefaults(lead: LeadDTO | null, status: string, meId: string | undefin
 }
 
 export function LeadFormDrawer() {
-  const { open, lead, defaultStatus, close } = useLeadDrawer();
+  const { open, lead, defaultStatus, prefill, close } = useLeadDrawer();
+  const canSeeCompanies = usePermission('companies:view');
   const meId = useAuth((s) => s.me?.user.id);
   const { statuses, firstOpen } = useLeadStatuses();
   const owners = useOwnerOptions();
@@ -81,22 +91,32 @@ export function LeadFormDrawer() {
     reset,
     control,
     setError,
+    setValue,
     formState: { errors, isDirty },
   } = form;
+  const [companyName, companyId, website] = useWatch({
+    control,
+    name: ['companyName', 'companyId', 'website'],
+  });
 
   useEffect(() => {
-    if (open) reset(toDefaults(lead, defaultStatus ?? firstOpen, meId));
-  }, [open, lead, defaultStatus, firstOpen, meId, reset]);
+    if (open) reset(toDefaults(lead, defaultStatus ?? firstOpen, meId, prefill));
+  }, [open, lead, defaultStatus, firstOpen, meId, prefill, reset]);
 
   const submitting = create.isPending || update.isPending;
 
   const onSubmit = handleSubmit(async (values) => {
+    // Only send the company link when it changed: re-sending an unchanged link to a company
+    // outside the caller's scope would be rejected, and roles without companies:view can't link.
+    const body: Record<string, unknown> = { ...values };
+    const unchangedLink = lead !== null && (values.companyId ?? null) === (lead.company?.id ?? null);
+    if (!canSeeCompanies || unchangedLink) delete body.companyId;
     try {
       if (lead) {
-        await update.mutateAsync({ id: lead.id, body: values });
+        await update.mutateAsync({ id: lead.id, body });
         toast.success('Lead updated');
       } else {
-        const created = await create.mutateAsync(values);
+        const created = await create.mutateAsync(body);
         toast.success(`${created.fullName} added`, {
           action: { label: 'Open', onClick: () => navigate(`/leads/${created.id}`) },
         });
@@ -175,8 +195,27 @@ export function LeadFormDrawer() {
         <section className="space-y-4">
           <h3 className="text-xs font-semibold tracking-wide text-fg-subtle uppercase">Company</h3>
           <div className="grid gap-4 sm:grid-cols-2">
-            <Field label="Company" htmlFor="lead-company" error={errors.companyName?.message} optional>
-              <Input id="lead-company" placeholder="Acme Inc." {...register('companyName')} />
+            <Field
+              label="Company"
+              htmlFor="lead-company"
+              error={errors.companyId?.message ?? errors.companyName?.message}
+              hint={canSeeCompanies && companyId ? 'Linked to the company record' : undefined}
+              optional
+            >
+              {canSeeCompanies ? (
+                <CompanyCombobox
+                  id="lead-company"
+                  value={{ companyName: companyName ?? '', companyId: companyId ?? null }}
+                  website={typeof website === 'string' ? website : null}
+                  invalid={!!(errors.companyId || errors.companyName)}
+                  onChange={(next) => {
+                    setValue('companyName', next.companyName, { shouldDirty: true });
+                    setValue('companyId', next.companyId, { shouldDirty: true });
+                  }}
+                />
+              ) : (
+                <Input id="lead-company" placeholder="Acme Inc." {...register('companyName')} />
+              )}
             </Field>
             <Field label="Website" htmlFor="lead-website" error={errors.website?.message} optional>
               <Input

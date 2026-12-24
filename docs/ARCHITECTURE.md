@@ -24,6 +24,8 @@ src/modules/<feature>/
   <feature>.mapper.ts    doc → DTO (explicit allow-list of fields)
 ```
 
+Cross-cutting access rules live in `src/modules/access/`: `scope.ts` (own/team/org filters for leads, companies and tasks), `related.ts` (loading the lead or company a task/note belongs to, inside the caller's scope) and `cascade.ts` (deleting a record's notes and tasks with it). Background work (task reminders) runs in-process with atomic claims, so it is safe with several API instances.
+
 `endpoint()` ([middleware/endpoint.ts](../backend/src/middleware/endpoint.ts)) is the controller layer: it validates input with the shared schemas, gives the handler typed `body`/`query`/`params`/`auth`, and serialises the result (or `204`). Express 5 forwards async errors, so there is no `catchAsync`.
 
 ### Request lifecycle

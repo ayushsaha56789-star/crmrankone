@@ -1,10 +1,10 @@
 import { Types } from 'mongoose';
 import type { DashboardSummary, LeadSource } from '@rankone/shared';
+import { leadScope } from '../access/scope.js';
 import { listActivity } from '../activity/activity.service.js';
 import type { Principal } from '../auth/principal.js';
-import { toLeadDTO, type PopulatedLead } from '../leads/lead.mapper.js';
+import { LEAD_POPULATE, toLeadDTO, type PopulatedLead } from '../leads/lead.mapper.js';
 import { Lead } from '../leads/lead.model.js';
-import { leadScope } from '../leads/leads.service.js';
 import { getOrgSettings } from '../organizations/organizations.service.js';
 import { teamScopeUserIds } from '../teams/teams.service.js';
 
@@ -94,8 +94,7 @@ export async function dashboardSummary(principal: Principal): Promise<DashboardS
     Lead.find({ $and: [scope, { status: { $in: openKeys } }] })
       .sort({ score: -1, value: -1, createdAt: -1 })
       .limit(5)
-      .populate('ownerId', 'firstName lastName email')
-      .populate('createdBy', 'firstName lastName email')
+      .populate(LEAD_POPULATE)
       .lean<PopulatedLead[]>(),
     listActivity(activityFilter, 8),
   ]);

@@ -28,6 +28,7 @@ import { EmptyState } from '@/components/ui/empty-state';
 import { Skeleton } from '@/components/ui/skeleton';
 import { useCurrency, useLeadStatuses } from '@/features/leads/hooks';
 import { useLeadDrawer } from '@/features/leads/lead-drawer-store';
+import { MyTasksCard } from '@/features/tasks/MyTasksCard';
 import { usePermission } from '@/hooks/usePermission';
 import { useAuth } from '@/lib/auth-store';
 import { api } from '@/lib/client';
@@ -413,6 +414,7 @@ function Dashboard() {
   const me = useAuth((s) => s.me);
   const summary = useSummary();
   const currency = useCurrency();
+  const canTasks = usePermission('tasks:view');
   const firstName = me?.user.firstName ?? '';
 
   return (
@@ -485,6 +487,16 @@ function Dashboard() {
               footer={<span>Leads marked converted</span>}
             />
           </motion.div>
+
+          {canTasks && (
+            <motion.div
+              initial={{ opacity: 0, y: 10 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ delay: 0.15 }}
+            >
+              <MyTasksCard />
+            </motion.div>
+          )}
 
           <div className="grid gap-6 lg:grid-cols-3">
             <TrendCard data={summary.data.trend} />

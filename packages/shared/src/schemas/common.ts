@@ -54,6 +54,43 @@ export const optionalHttpUrl = z
   .nullable()
   .optional();
 
+/** Reject angle brackets in short single-line fields (names, labels). */
+export const noAngleBrackets = (v: string) => !/[<>]/.test(v);
+
+export const tagSchema = z
+  .string()
+  .trim()
+  .min(1)
+  .max(32, 'Tags can be at most 32 characters')
+  .refine(noAngleBrackets, 'Contains invalid characters');
+
+/** Up to 20 tags, lower-cased and de-duplicated. */
+export const tagsSchema = z
+  .array(tagSchema)
+  .max(20, 'Use at most 20 tags')
+  .transform((tags) => [...new Set(tags.map((t) => t.toLowerCase()))]);
+
+/**
+ * Optional bare domain ("acme.com"). Accepts pasted URLs and strips the
+ * scheme, "www.", port and path, so "https://www.Acme.com/about" -> "acme.com".
+ */
+export const optionalDomain = z
+  .string()
+  .trim()
+  .toLowerCase()
+  .max(253, 'Domain is too long')
+  .transform((v) => {
+    const host = v.replace(/^[a-z][a-z0-9+.-]*:\/\//, '').split(/[/?#:@]/)[0] ?? '';
+    const bare = host.replace(/^www\./, '').replace(/\.$/, '');
+    return bare === '' ? null : bare;
+  })
+  .pipe(z.string().regex(z.regexes.domain, 'Enter a domain like acme.com').nullable())
+  .nullable()
+  .optional();
+
+/** ISO 8601 date-time with Z or an offset ("2026-01-31T17:00:00.000Z"). */
+export const isoDateTimeSchema = z.iso.datetime({ offset: true, error: 'Enter a valid date and time' });
+
 /** IANA time zone name (e.g. Europe/Berlin), validated by the platform's Intl data. */
 export const timeZoneSchema = z
   .string()

@@ -1,6 +1,6 @@
 import { MutationCache, QueryCache, QueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
-import { isApiError } from './api';
+import { errorToastId, isApiError } from './api';
 import { useUpgrade } from './upgrade-store';
 
 function openUpgradeIfQuota(error: unknown): boolean {
@@ -23,7 +23,9 @@ export const queryClient = new QueryClient({
       // Mutations with their own onError handle feedback themselves (e.g. field errors in forms).
       if (mutation.options.onError) return;
       if (isApiError(error) && error.code === 'VALIDATION_ERROR') return;
-      toast.error(error instanceof Error ? error.message : 'Something went wrong');
+      toast.error(error instanceof Error ? error.message : 'Something went wrong', {
+        id: errorToastId(error),
+      });
     },
   }),
   defaultOptions: {

@@ -1,8 +1,9 @@
-import type { LeadDTO, Paginated } from '@rankone/shared';
+import type { CompanyDTO, LeadDTO, Paginated } from '@rankone/shared';
 import * as RadixDialog from '@radix-ui/react-dialog';
 import { useQuery } from '@tanstack/react-query';
 import { Command } from 'cmdk';
 import {
+  Building2,
   KeyRound,
   LayoutDashboard,
   LogOut,
@@ -11,7 +12,9 @@ import {
   Search,
   Settings,
   ShieldCheck,
+  SquareCheckBig,
   SquareKanban,
+  SquarePlus,
   UserRound,
   Users,
 } from 'lucide-react';
@@ -21,7 +24,10 @@ import { useNavigate } from 'react-router';
 import { Avatar } from '@/components/ui/avatar';
 import { Kbd } from '@/components/ui/kbd';
 import { Spinner } from '@/components/ui/spinner';
+import { useCompanyDrawer } from '@/features/companies/company-drawer-store';
+import { CompanyLogo } from '@/features/companies/CompanyLogo';
 import { useLeadDrawer } from '@/features/leads/lead-drawer-store';
+import { useTaskDialog } from '@/features/tasks/task-dialog-store';
 import { useDebounce } from '@/hooks/useDebounce';
 import { usePermission } from '@/hooks/usePermission';
 import { api, signOut } from '@/lib/client';
@@ -64,6 +70,12 @@ export function CommandPalette() {
   const toggleTheme = useTheme((s) => s.toggle);
   const canViewLeads = usePermission('leads:view');
   const canCreateLeads = usePermission('leads:create');
+  const canViewCompanies = usePermission('companies:view');
+  const canManageCompanies = usePermission('companies:manage');
+  const canViewTasks = usePermission('tasks:view');
+  const canManageTasks = usePermission('tasks:manage');
+  const openCompany = useCompanyDrawer((s) => s.openCreate);
+  const openTask = useTaskDialog((s) => s.openCreate);
   const [query, setQuery] = useState('');
   const debounced = useDebounce(query.trim(), 200);
 
@@ -90,6 +102,15 @@ export function CommandPalette() {
     enabled: open && canViewLeads && debounced.length >= 2,
     staleTime: 15_000,
   });
+
+  const companySearch = useQuery({
+    queryKey: ['palette-companies', debounced],
+    queryFn: ({ signal }) =>
+      api.get<Paginated<CompanyDTO>>('/companies', { q: debounced, limit: 4 }, { signal }),
+    enabled: open && canViewCompanies && debounced.length >= 2,
+    staleTime: 15_000,
+  });
+  const searching = leadSearch.isFetching || companySearch.isFetching;
 
   const run = (fn: () => void) => {
     setOpen(false);
@@ -120,7 +141,7 @@ export function CommandPalette() {
               >
                 <RadixDialog.Title className="sr-only">Command palette</RadixDialog.Title>
                 <RadixDialog.Description className="sr-only">
-                  Search leads, jump to pages and run actions
+                  Search leads and companies, jump to pages and run actions
                 </RadixDialog.Description>
                 <Command loop label="Command palette">
                   <div className="flex items-center gap-3 border-b border-border px-4">
@@ -128,10 +149,10 @@ export function CommandPalette() {
                     <Command.Input
                       value={query}
                       onValueChange={setQuery}
-                      placeholder="Search leads or type a command…"
+                      placeholder="Search leads, companies or type a command…"
                       className="h-13 flex-1 bg-transparent text-[15px] outline-none placeholder:text-fg-subtle"
                     />
-                    {leadSearch.isFetching ? <Spinner className="text-fg-subtle" /> : <Kbd>Esc</Kbd>}
+                    {searching ? <Spinner className="text-fg-subtle" /> : <Kbd>Esc</Kbd>}
                   </div>
                   <Command.List className="max-h-[min(60vh,420px)] overflow-y-auto p-2">
                     <Command.Empty className="py-10 text-center text-sm text-fg-subtle">
@@ -165,10 +186,55 @@ export function CommandPalette() {
                       </Command.Group>
                     )}
 
+                    {companySearch.data && companySearch.data.results.length > 0 && (
+                      <Command.Group heading="Companies" className={groupClass} forceMount>
+                        {companySearch.data.results.map((company) => (
+                          <Command.Item
+                            key={company.id}
+                            forceMount
+                            value={`company-${company.id}`}
+                            className={itemClass}
+                            onSelect={() => run(() => navigate(`/companies/${company.id}`))}
+                          >
+                            <CompanyLogo name={company.name} size="xs" />
+                            <span className="flex-1 truncate">
+                              <span className="text-fg">{company.name}</span>
+                              {company.industry && (
+                                <span className="text-fg-subtle"> · {company.industry}</span>
+                              )}
+                            </span>
+                            {company.domain && (
+                              <span className="hidden truncate text-xs text-fg-subtle sm:block">
+                                {company.domain}
+                              </span>
+                            )}
+                          </Command.Item>
+                        ))}
+                      </Command.Group>
+                    )}
+
                     <Command.Group heading="Actions" className={groupClass}>
                       {canCreateLeads && (
                         <Item icon={<Plus />} onSelect={() => run(() => openCreate())} shortcut="N">
                           Create lead
+                        </Item>
+                      )}
+                      {canManageCompanies && (
+                        <Item
+                          icon={<Building2 />}
+                          value="Create company account"
+                          onSelect={() => run(() => openCompany())}
+                        >
+                          Create company
+                        </Item>
+                      )}
+                      {canManageTasks && (
+                        <Item
+                          icon={<SquarePlus />}
+                          value="Create task todo reminder call follow-up"
+                          onSelect={() => run(() => openTask())}
+                        >
+                          Create task
                         </Item>
                       )}
                       <Item icon={<Moon />} onSelect={() => run(toggleTheme)}>
@@ -199,6 +265,20 @@ export function CommandPalette() {
                             Lead board
                           </Item>
                         </>
+                      )}
+                      {canViewCompanies && (
+                        <Item icon={<Building2 />} onSelect={() => run(() => navigate('/companies'))}>
+                          Companies
+                        </Item>
+                      )}
+                      {canViewTasks && (
+                        <Item
+                          icon={<SquareCheckBig />}
+                          value="Tasks my tasks todo"
+                          onSelect={() => run(() => navigate('/tasks'))}
+                        >
+                          Tasks
+                        </Item>
                       )}
                       <Item icon={<UserRound />} onSelect={() => run(() => navigate('/settings/profile'))}>
                         Profile settings

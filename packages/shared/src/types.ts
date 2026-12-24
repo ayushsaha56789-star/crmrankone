@@ -1,7 +1,9 @@
+import type { CompanySize } from './companies.js';
 import type { LeadSource, LeadStatusDef } from './leads.js';
 import type { DataScope, Permission } from './permissions.js';
 import type { Plan, PlanLimits } from './plans.js';
 import type { SystemRoleKey } from './roles.js';
+import type { RelatedType, TaskPriority, TaskStatus, TaskType } from './tasks.js';
 
 /** Machine-readable error codes. The UI switches on these, never on messages. */
 export const ERROR_CODES = [
@@ -169,6 +171,8 @@ export interface LeadDTO {
   phone: string | null;
   title: string | null;
   companyName: string | null;
+  /** The linked company record, when there is one (companyName then mirrors its name). */
+  company: CompanyRef | null;
   website: string | null;
   linkedinUrl: string | null;
   status: string;
@@ -209,17 +213,27 @@ export type ActivityType =
   | 'lead.status_changed'
   | 'lead.assigned'
   | 'lead.deleted'
+  | 'company.created'
+  | 'company.updated'
+  | 'company.deleted'
+  | 'task.created'
+  | 'task.completed'
+  | 'note.added'
   | 'member.invited'
   | 'member.joined';
+
+export type ActivityEntityType = 'lead' | 'company' | 'member';
 
 export interface ActivityDTO {
   id: string;
   type: ActivityType;
-  entityType: 'lead' | 'member';
+  entityType: ActivityEntityType;
   entityId: string;
   entityLabel: string | null;
   actor: UserRef | null;
   changes: Record<string, { from: unknown; to: unknown }> | null;
+  /** Short context for task/note entries: the task title or the start of the note. */
+  detail: string | null;
   createdAt: string;
 }
 
@@ -231,6 +245,92 @@ export interface AuditLogDTO {
   userAgent: string | null;
   meta: Record<string, unknown> | null;
   createdAt: string;
+}
+
+export interface CompanyRef {
+  id: string;
+  name: string;
+  domain: string | null;
+}
+
+export interface CompanyDTO {
+  id: string;
+  name: string;
+  domain: string | null;
+  website: string | null;
+  linkedinUrl: string | null;
+  industry: string | null;
+  size: CompanySize | null;
+  annualRevenue: number | null;
+  phone: string | null;
+  address: string | null;
+  city: string | null;
+  country: string | null;
+  description: string | null;
+  tags: string[];
+  owner: UserRef | null;
+  /** Leads linked to this company that the caller can see. */
+  leadCount: number;
+  lastActivityAt: string | null;
+  createdBy: UserRef | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+/** A lead or company a task or note belongs to. */
+export interface RelatedRef {
+  type: RelatedType;
+  id: string;
+  /** Lead full name or company name ("Deleted record" if it no longer exists). */
+  label: string;
+}
+
+export interface TaskDTO {
+  id: string;
+  title: string;
+  description: string | null;
+  type: TaskType;
+  priority: TaskPriority;
+  status: TaskStatus;
+  dueAt: string | null;
+  allDay: boolean;
+  remindAt: string | null;
+  reminderSentAt: string | null;
+  assignee: UserRef | null;
+  related: RelatedRef | null;
+  completedAt: string | null;
+  completedBy: UserRef | null;
+  createdBy: UserRef | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+/** Open tasks assigned to the caller, bucketed by due date. */
+export interface TaskSummary {
+  overdue: number;
+  today: number;
+  upcoming: number;
+  noDueDate: number;
+  open: number;
+}
+
+export interface NoteDTO {
+  id: string;
+  parentType: RelatedType;
+  parentId: string;
+  /** Sanitised HTML (see NOTE_ALLOWED_TAGS). Sanitise again before rendering. */
+  body: string;
+  /** Plain-text version, for previews and search. */
+  text: string;
+  pinned: boolean;
+  author: UserRef | null;
+  editedAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+  /** Whether the caller may edit the body (authors only). */
+  canEdit: boolean;
+  /** Whether the caller may delete it (the author, or an org-wide editor). */
+  canDelete: boolean;
 }
 
 export interface DashboardSummary {

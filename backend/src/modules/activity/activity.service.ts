@@ -1,16 +1,18 @@
 import type { Types } from 'mongoose';
-import type { ActivityDTO, ActivityType } from '@rankone/shared';
+import type { ActivityDTO, ActivityEntityType, ActivityType } from '@rankone/shared';
 import { logger } from '../../config/logger.js';
 import { toUserRef } from '../users/user.mapper.js';
 import { Activity, type ActivityDoc } from './activity.model.js';
 
 export interface ActivityInput {
   type: ActivityType;
-  entityType: 'lead' | 'member';
+  entityType: ActivityEntityType;
   entityId: Types.ObjectId | string;
   entityLabel?: string | null;
   actorId?: Types.ObjectId | string | null;
   changes?: Record<string, { from: unknown; to: unknown }> | null;
+  /** Short context, e.g. a task title or the start of a note (trimmed to 160 chars). */
+  detail?: string | null;
 }
 
 /** Records feed entries. Best effort: the business write already succeeded. */
@@ -25,6 +27,7 @@ export async function recordActivity(...entries: ActivityInput[]): Promise<void>
         entityLabel: e.entityLabel ?? null,
         actorId: e.actorId ?? null,
         changes: e.changes ?? null,
+        detail: e.detail ? e.detail.slice(0, 160) : null,
       })),
     );
   } catch (err) {
@@ -41,6 +44,7 @@ export function toActivityDTO(doc: ActivityDoc & { actorId: unknown }): Activity
     entityLabel: doc.entityLabel,
     actor: toUserRef(doc.actorId),
     changes: doc.changes,
+    detail: doc.detail ?? null,
     createdAt: doc.createdAt.toISOString(),
   };
 }

@@ -11,6 +11,8 @@ export interface LeadDoc {
   phone: string | null;
   title: string | null;
   companyName: string | null;
+  /** Linked company record. When set, companyName mirrors the company's name. */
+  companyId: Types.ObjectId | null;
   website: string | null;
   linkedinUrl: string | null;
   status: string;
@@ -39,6 +41,7 @@ const leadSchema = new Schema<LeadDoc>(
     phone: { type: String, default: null },
     title: { type: String, default: null },
     companyName: { type: String, default: null },
+    companyId: { type: Schema.Types.ObjectId, ref: 'Company', default: null },
     website: { type: String, default: null },
     linkedinUrl: { type: String, default: null },
     status: { type: String, required: true },
@@ -64,6 +67,7 @@ leadSchema.index({ orgId: 1, status: 1, rank: 1 });
 leadSchema.index({ orgId: 1, ownerId: 1, createdAt: -1 });
 leadSchema.index({ orgId: 1, createdBy: 1, createdAt: -1 });
 leadSchema.index({ orgId: 1, tags: 1 });
+leadSchema.index({ orgId: 1, companyId: 1, createdAt: -1 });
 leadSchema.index({ orgId: 1, score: -1, value: -1 });
 // No duplicate emails inside a workspace (leads without email are allowed).
 leadSchema.index(

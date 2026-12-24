@@ -16,13 +16,15 @@ import type {
 import { ApiError } from '../../lib/errors.js';
 import { escapeRegex, parseSort } from '../../lib/http.js';
 import { assertWithinLimit } from '../../lib/plan.js';
+import { deleteAttachedWork } from '../access/cascade.js';
+import { assertActiveMember } from '../access/related.js';
+import { and as andFilters, companyScope, leadScope as scopeFor } from '../access/scope.js';
 import { listActivity, recordActivity, type ActivityInput } from '../activity/activity.service.js';
 import type { Principal } from '../auth/principal.js';
+import { Company } from '../companies/company.model.js';
 import { getOrgSettings } from '../organizations/organizations.service.js';
-import { teamScopeUserIds } from '../teams/teams.service.js';
 import { fullName } from '../users/user.mapper.js';
-import { User } from '../users/user.model.js';
-import { toLeadDTO, type PopulatedLead } from './lead.mapper.js';
+import { LEAD_POPULATE, toLeadDTO, type PopulatedLead } from './lead.mapper.js';
 import { Lead, type LeadDoc } from './lead.model.js';
 
 type LeadCreate = z.output<typeof leadCreateSchema>;
@@ -35,26 +37,12 @@ type Filter = QueryFilter<LeadDoc>;
 
 const RANK_GAP = 1024;
 const MIN_RANK_GAP = 1e-6;
-const USER_REF = 'firstName lastName email';
 
 // ── Scope & filters ────────────────────────────────────────────────────────
 
 /** Rows the caller may see. Combined with every lead query; out-of-scope rows are 404. */
-export async function leadScope(principal: Principal): Promise<Filter> {
-  if (principal.dataScope === 'org') return {};
-  const ids =
-    principal.dataScope === 'team'
-      ? await teamScopeUserIds(principal)
-      : [new Types.ObjectId(principal.userId)];
-  return { $or: [{ ownerId: { $in: ids } }, { createdBy: { $in: ids } }] };
-}
-
-function and(...filters: Filter[]): Filter {
-  const parts = filters.filter((f) => Object.keys(f).length > 0);
-  if (parts.length === 0) return {};
-  if (parts.length === 1) return parts[0]!;
-  return { $and: parts };
-}
+const leadScope = (principal: Principal) => scopeFor<LeadDoc>(principal);
+const and = (...filters: Filter[]) => andFilters<LeadDoc>(...filters);
 
 /** Every search word must match at least one field: "jane acme" finds Jane at Acme. */
 function searchFilter(q: string | undefined): Filter {
@@ -94,6 +82,9 @@ function listFilters(
     query.source?.length ? { source: { $in: query.source } } : {},
     ownerFilter(query.ownerId),
     query.tag?.length ? { tags: { $in: query.tag.map((t) => t.toLowerCase()) } } : {},
+    query.companyId?.length
+      ? { companyId: { $in: query.companyId.map((id) => new Types.ObjectId(id)) } }
+      : {},
     Object.keys(created).length ? { createdAt: created } : {},
   );
 }
@@ -110,11 +101,47 @@ async function defaultStatus(principal: Principal): Promise<string> {
   return (leadStatuses.find((s) => s.category === 'open') ?? leadStatuses[0])!.key;
 }
 
-async function assertAssignable(ownerId: string | null | undefined) {
-  if (!ownerId) return;
-  if (!(await User.exists({ _id: ownerId, status: 'active' }))) {
-    throw ApiError.validation({ ownerId: ['Choose an active member of this workspace'] });
+const assertAssignable = (ownerId: string | null | undefined) => assertActiveMember(ownerId, 'ownerId');
+
+/** A company the caller may link a lead to: they must be able to see it. */
+async function linkableCompany(
+  principal: Principal,
+  companyId: string,
+): Promise<{ id: string; name: string }> {
+  const company = principal.permissions.has('companies:view')
+    ? await Company.findOne(andFilters({ _id: companyId }, await companyScope(principal)))
+        .select('name')
+        .lean()
+    : null;
+  if (!company) throw ApiError.validation({ companyId: ['Choose a company you can see'] });
+  return { id: String(company._id), name: company.name };
+}
+
+/**
+ * Resolves the company fields of a create/update: linking a company copies
+ * its name; typing a different company name on a linked lead unlinks it.
+ */
+async function resolveCompanyFields(
+  principal: Principal,
+  input: { companyId?: string | null | undefined; companyName?: string | null | undefined },
+  current?: { companyId: Types.ObjectId | null; companyName: string | null },
+): Promise<{ companyId?: string | null; companyName?: string | null }> {
+  // Re-sending the existing link (forms send every field) keeps it, even if the
+  // company has since moved outside the caller's scope.
+  if (input.companyId && current?.companyId && String(current.companyId) === input.companyId) {
+    return { companyName: current.companyName };
   }
+  if (input.companyId) {
+    const company = await linkableCompany(principal, input.companyId);
+    return { companyId: company.id, companyName: company.name };
+  }
+  const out: { companyId?: string | null; companyName?: string | null } = {};
+  if (input.companyId === null) out.companyId = null;
+  if (input.companyName !== undefined) {
+    out.companyName = input.companyName;
+    if (current?.companyId && input.companyName !== current.companyName) out.companyId = null;
+  }
+  return out;
 }
 
 async function topRank(status: string): Promise<number> {
@@ -127,10 +154,7 @@ function isDuplicateEmail(err: unknown): boolean {
 }
 
 async function findPopulated(filter: Filter) {
-  return Lead.findOne(filter)
-    .populate('ownerId', USER_REF)
-    .populate('createdBy', USER_REF)
-    .lean<PopulatedLead>();
+  return Lead.findOne(filter).populate(LEAD_POPULATE).lean<PopulatedLead>();
 }
 
 async function getScoped(principal: Principal, id: string): Promise<LeadDTO> {
@@ -155,8 +179,7 @@ export async function listLeads(principal: Principal, query: LeadListQuery): Pro
       .sort(parseSort(query.sortBy))
       .skip((query.page - 1) * query.limit)
       .limit(query.limit)
-      .populate('ownerId', USER_REF)
-      .populate('createdBy', USER_REF)
+      .populate(LEAD_POPULATE)
       .lean<PopulatedLead[]>(),
   ]);
   return {
@@ -186,8 +209,7 @@ export async function boardLeads(principal: Principal, query: LeadBoardQuery): P
         Lead.find(and(filter, { status: s.key }))
           .sort({ rank: 1, _id: 1 })
           .limit(query.perColumn)
-          .populate('ownerId', USER_REF)
-          .populate('createdBy', USER_REF)
+          .populate(LEAD_POPULATE)
           .lean<PopulatedLead[]>(),
       ),
     ),
@@ -221,6 +243,7 @@ export async function createLead(principal: Principal, input: LeadCreate): Promi
   const status = input.status ?? (await defaultStatus(principal));
   await assertValidStatus(principal, status);
   await assertAssignable(input.ownerId);
+  const company = await resolveCompanyFields(principal, input);
 
   const ownerId =
     input.ownerId !== undefined ? input.ownerId : principal.impersonating ? null : principal.userId;
@@ -228,6 +251,7 @@ export async function createLead(principal: Principal, input: LeadCreate): Promi
   try {
     lead = await Lead.create({
       ...input,
+      ...company,
       status,
       ownerId,
       rank: await topRank(status),
@@ -259,16 +283,20 @@ export async function updateLead(principal: Principal, id: string, input: LeadUp
     lead.rank = await topRank(input.status);
   }
   if (input.ownerId !== undefined) await assertAssignable(input.ownerId);
+  const patch: Record<string, unknown> = {
+    ...input,
+    ...(await resolveCompanyFields(principal, input, lead)),
+  };
 
   const changes: Record<string, { from: unknown; to: unknown }> = {};
-  for (const [key, value] of Object.entries(input) as [keyof LeadUpdate, unknown][]) {
+  for (const [key, value] of Object.entries(patch)) {
     const before = normalise(lead.get(key));
     const after = normalise(value);
     if (JSON.stringify(before) !== JSON.stringify(after)) changes[key] = { from: before, to: after };
   }
   if (!Object.keys(changes).length) return getScoped(principal, id);
 
-  lead.set(input);
+  lead.set(patch);
   lead.set({ updatedBy: principal.userId, lastActivityAt: new Date() });
   try {
     await lead.save();
@@ -285,7 +313,8 @@ export async function updateLead(principal: Principal, id: string, input: LeadUp
     entityLabel: label,
     actorId: principal.userId,
   };
-  const { status, ownerId, ...rest } = changes;
+  // The company link shows up as its companyName change; raw ids mean nothing on a timeline.
+  const { status, ownerId, companyId: _companyId, ...rest } = changes;
   const entries: ActivityInput[] = [];
   if (status) entries.push({ ...base, type: 'lead.status_changed', changes: { status } });
   if (ownerId) entries.push({ ...base, type: 'lead.assigned', changes: { ownerId } });
@@ -298,6 +327,7 @@ export async function updateLead(principal: Principal, id: string, input: LeadUp
 export async function deleteLead(principal: Principal, id: string): Promise<void> {
   const lead = await Lead.findOneAndDelete(and({ _id: id }, await leadScope(principal))).lean();
   if (!lead) throw ApiError.notFound('Lead');
+  await deleteAttachedWork('lead', [lead._id]);
   await recordActivity({
     type: 'lead.deleted',
     entityType: 'lead',
@@ -388,6 +418,10 @@ export async function bulkLeads(principal: Principal, input: LeadBulk): Promise<
   switch (input.action) {
     case 'delete': {
       const result = await Lead.deleteMany(targetFilter);
+      await deleteAttachedWork(
+        'lead',
+        targets.map((t) => t._id),
+      );
       await recordActivity(...targets.map((t) => activity(t, 'lead.deleted')));
       return { matched: targets.length, modified: result.deletedCount };
     }

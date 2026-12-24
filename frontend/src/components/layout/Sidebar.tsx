@@ -1,5 +1,6 @@
 import { PLAN_CATALOG, type Permission } from '@rankone/shared';
 import {
+  Building2,
   ChartColumn,
   Handshake,
   LayoutDashboard,
@@ -17,6 +18,7 @@ import { NavLink, useLocation } from 'react-router';
 import { Logo } from '@/components/brand/Logo';
 import { Button } from '@/components/ui/button';
 import { Tooltip } from '@/components/ui/menu';
+import { useTaskSummary } from '@/features/tasks/api';
 import { useMediaQuery } from '@/hooks/useMediaQuery';
 import { useAuth } from '@/lib/auth-store';
 import { hasPermission } from '@/lib/permissions';
@@ -29,13 +31,16 @@ interface NavItem {
   to?: string;
   permission?: Permission;
   soon?: boolean;
+  /** Live count shown next to the label (or as a dot when collapsed). */
+  badge?: { count: number; tone: 'danger' | 'primary'; label: string };
 }
 
 const MAIN_NAV: NavItem[] = [
   { label: 'Dashboard', icon: LayoutDashboard, to: '/dashboard' },
   { label: 'Leads', icon: Users, to: '/leads', permission: 'leads:view' },
+  { label: 'Companies', icon: Building2, to: '/companies', permission: 'companies:view' },
+  { label: 'Tasks', icon: SquareCheckBig, to: '/tasks', permission: 'tasks:view' },
   { label: 'Deals', icon: Handshake, soon: true },
-  { label: 'Tasks', icon: SquareCheckBig, soon: true },
   { label: 'Campaigns', icon: Mail, soon: true },
   { label: 'Reports', icon: ChartColumn, soon: true },
 ];
@@ -67,12 +72,27 @@ function NavEntry({
         />
       )}
       <span className="relative flex w-full items-center gap-3">
-        <Icon
-          className={cn(
-            'size-[18px] shrink-0',
-            active ? 'text-primary' : 'text-fg-subtle group-hover:text-fg-muted',
-          )}
-        />
+        <span className="relative shrink-0">
+          <Icon
+            className={cn(
+              'size-[18px]',
+              active ? 'text-primary' : 'text-fg-subtle group-hover:text-fg-muted',
+            )}
+          />
+          <AnimatePresence>
+            {collapsed && item.badge && item.badge.count > 0 && (
+              <motion.span
+                initial={{ scale: 0 }}
+                animate={{ scale: 1 }}
+                exit={{ scale: 0 }}
+                className={cn(
+                  'absolute -top-1 -right-1 size-2 rounded-full ring-2 ring-bg',
+                  item.badge.tone === 'danger' ? 'bg-danger' : 'bg-primary',
+                )}
+              />
+            )}
+          </AnimatePresence>
+        </span>
         <AnimatePresence initial={false}>
           {!collapsed && (
             <motion.span
@@ -83,6 +103,24 @@ function NavEntry({
               className="flex flex-1 items-center justify-between truncate"
             >
               {item.label}
+              <AnimatePresence mode="popLayout">
+                {item.badge && item.badge.count > 0 && (
+                  <motion.span
+                    key={item.badge.count}
+                    initial={{ scale: 0.5, opacity: 0 }}
+                    animate={{ scale: 1, opacity: 1 }}
+                    exit={{ scale: 0.5, opacity: 0 }}
+                    transition={{ type: 'spring', stiffness: 600, damping: 26 }}
+                    aria-label={item.badge.label}
+                    className={cn(
+                      'min-w-5 rounded-full px-1.5 py-px text-center text-[11px] font-semibold tabular',
+                      item.badge.tone === 'danger' ? 'bg-danger text-white' : 'bg-primary-soft text-primary',
+                    )}
+                  >
+                    {item.badge.count > 99 ? '99+' : item.badge.count}
+                  </motion.span>
+                )}
+              </AnimatePresence>
               {item.soon && (
                 <span className="rounded-full border border-border px-1.5 py-px text-[10px] font-medium text-fg-subtle">
                   Soon
@@ -119,7 +157,13 @@ function NavEntry({
 
   return (
     <Tooltip
-      content={item.soon ? `${item.label} · coming soon` : item.label}
+      content={
+        item.soon
+          ? `${item.label} · coming soon`
+          : item.badge?.count
+            ? `${item.label} · ${item.badge.label}`
+            : item.label
+      }
       side="right"
       disabled={!collapsed}
     >
@@ -139,7 +183,18 @@ function SidebarBody({
 }) {
   const me = useAuth((s) => s.me);
   const toggle = useUi((s) => s.toggleSidebar);
-  const items = MAIN_NAV.filter((item) => !item.permission || hasPermission(me, item.permission));
+  const summary = useTaskSummary();
+  const due = (summary.data?.overdue ?? 0) + (summary.data?.today ?? 0);
+  const taskBadge: NavItem['badge'] = summary.data
+    ? {
+        count: due,
+        tone: summary.data.overdue > 0 ? 'danger' : 'primary',
+        label: `${summary.data.overdue} overdue, ${summary.data.today} due today`,
+      }
+    : undefined;
+  const items = MAIN_NAV.filter((item) => !item.permission || hasPermission(me, item.permission)).map(
+    (item) => (item.to === '/tasks' ? { ...item, badge: taskBadge } : item),
+  );
   const plan = me ? PLAN_CATALOG[me.organization.plan] : null;
 
   return (

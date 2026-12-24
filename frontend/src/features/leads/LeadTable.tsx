@@ -10,7 +10,7 @@ import {
   Trash,
 } from 'lucide-react';
 import { motion } from 'motion/react';
-import { useNavigate } from 'react-router';
+import { Link, useNavigate } from 'react-router';
 import { Avatar } from '@/components/ui/avatar';
 import { StatusPill } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -224,7 +224,17 @@ export function LeadTable({
                       </div>
                     </td>
                     <td className="px-3 py-2.5">
-                      <p className="truncate text-fg">{lead.companyName ?? '—'}</p>
+                      {lead.company ? (
+                        <Link
+                          to={`/companies/${lead.company.id}`}
+                          onClick={(e) => e.stopPropagation()}
+                          className="block truncate text-fg hover:text-primary"
+                        >
+                          {lead.company.name}
+                        </Link>
+                      ) : (
+                        <p className="truncate text-fg">{lead.companyName ?? '—'}</p>
+                      )}
                       {lead.title && <p className="truncate text-xs text-fg-subtle">{lead.title}</p>}
                     </td>
                     <td className="px-3 py-2.5">

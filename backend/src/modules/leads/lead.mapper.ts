@@ -1,9 +1,23 @@
 import type { LeadDTO } from '@rankone/shared';
+import { toCompanyRef } from '../companies/company.mapper.js';
 import { fullName, toUserRef } from '../users/user.mapper.js';
 import type { LeadDoc } from './lead.model.js';
 
-/** A lead with ownerId/createdBy populated (or null). */
-export type PopulatedLead = Omit<LeadDoc, 'ownerId' | 'createdBy'> & { ownerId: unknown; createdBy: unknown };
+/** A lead with ownerId/createdBy/companyId populated (or null). */
+export type PopulatedLead = Omit<LeadDoc, 'ownerId' | 'createdBy' | 'companyId'> & {
+  ownerId: unknown;
+  createdBy: unknown;
+  companyId: unknown;
+};
+
+const USER_REF = 'firstName lastName email';
+
+/** Pass to `.populate()` on any lead query whose results go through toLeadDTO. */
+export const LEAD_POPULATE = [
+  { path: 'ownerId', select: USER_REF },
+  { path: 'createdBy', select: USER_REF },
+  { path: 'companyId', select: 'name domain' },
+];
 
 export function toLeadDTO(lead: PopulatedLead): LeadDTO {
   return {
@@ -15,6 +29,7 @@ export function toLeadDTO(lead: PopulatedLead): LeadDTO {
     phone: lead.phone ?? null,
     title: lead.title ?? null,
     companyName: lead.companyName ?? null,
+    company: toCompanyRef(lead.companyId),
     website: lead.website ?? null,
     linkedinUrl: lead.linkedinUrl ?? null,
     status: lead.status,

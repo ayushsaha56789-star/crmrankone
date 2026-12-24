@@ -106,3 +106,40 @@ export async function createLead(user: TestUser, body: Record<string, unknown> =
   if (res.status !== 201) throw new Error(`create lead failed: ${res.status} ${JSON.stringify(res.body)}`);
   return res.body as { id: string } & Record<string, unknown>;
 }
+
+async function created<T>(what: string, res: request.Response): Promise<T> {
+  if (res.status !== 201) throw new Error(`create ${what} failed: ${res.status} ${JSON.stringify(res.body)}`);
+  return res.body as T;
+}
+
+export async function createCompany(user: TestUser, body: Record<string, unknown> = {}) {
+  return created<{ id: string } & Record<string, unknown>>(
+    'company',
+    await api()
+      .post('/v1/companies')
+      .set(bearer(user))
+      .send({ name: 'Initech', ...body }),
+  );
+}
+
+export async function createTask(user: TestUser, body: Record<string, unknown> = {}) {
+  return created<{ id: string } & Record<string, unknown>>(
+    'task',
+    await api()
+      .post('/v1/tasks')
+      .set(bearer(user))
+      .send({ title: 'Call back', ...body }),
+  );
+}
+
+export async function createNote(
+  user: TestUser,
+  parentId: string,
+  body = '<p>Hello</p>',
+  parentType = 'lead',
+) {
+  return created<{ id: string } & Record<string, unknown>>(
+    'note',
+    await api().post('/v1/notes').set(bearer(user)).send({ parentType, parentId, body }),
+  );
+}

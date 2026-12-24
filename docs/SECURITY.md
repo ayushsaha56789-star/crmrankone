@@ -21,29 +21,33 @@ What is in place today, where it lives, and how it's tested. Report vulnerabilit
 
 ## Authorization & tenancy
 
-| Control                                                                                          | Where                                                   | Test                      |
-| ------------------------------------------------------------------------------------------------ | ------------------------------------------------------- | ------------------------- |
-| Tenant isolation enforced in the data layer, fail-closed                                         | `backend/src/db/tenantPlugin.ts`                        | `tenantIsolation.test.ts` |
-| Permission checks on every route                                                                 | `middleware/auth.ts › requirePermission`                | `rbac.test.ts`            |
-| Data scope (own/team/org); out-of-scope = 404                                                    | `leads.service.ts › leadScope`                          | `rbac.test.ts`            |
-| No privilege escalation (can't grant permissions you lack; can't edit yourself; owner protected) | `roles.service.ts › assertCanGrant`, `users.service.ts` | `rbac.test.ts`            |
-| Plan limits and features enforced server-side (402)                                              | `backend/src/lib/plan.ts`                               | `rbac.test.ts`            |
-| Platform-admin impersonation only via `x-org-id`, audited                                        | `principal.ts`                                          | `tenantIsolation.test.ts` |
-| Audit log of security and admin events (1-year TTL)                                              | `modules/audit`                                         | `rbac.test.ts`            |
+| Control                                                                                          | Where                                                   | Test                                 |
+| ------------------------------------------------------------------------------------------------ | ------------------------------------------------------- | ------------------------------------ |
+| Tenant isolation enforced in the data layer, fail-closed                                         | `backend/src/db/tenantPlugin.ts`                        | `tenantIsolation.test.ts`            |
+| Permission checks on every route                                                                 | `middleware/auth.ts › requirePermission`                | `rbac.test.ts`                       |
+| Data scope (own/team/org); out-of-scope = 404                                                    | `leads.service.ts › leadScope`                          | `rbac.test.ts`                       |
+| Same data scope for companies and tasks; notes inherit their parent's access                     | `modules/access/scope.ts`, `access/related.ts`          | `companies/tasks/notes.test.ts`      |
+| Tasks/notes/lead links can only point at records the caller can see                              | `access/related.ts › findVisibleRelated`                | `tasks.test.ts`, `companies.test.ts` |
+| No privilege escalation (can't grant permissions you lack; can't edit yourself; owner protected) | `roles.service.ts › assertCanGrant`, `users.service.ts` | `rbac.test.ts`                       |
+| Plan limits and features enforced server-side (402)                                              | `backend/src/lib/plan.ts`                               | `rbac.test.ts`                       |
+| Platform-admin impersonation only via `x-org-id`, audited                                        | `principal.ts`                                          | `tenantIsolation.test.ts`            |
+| Audit log of security and admin events (1-year TTL)                                              | `modules/audit`                                         | `rbac.test.ts`                       |
 
 ## Input & output
 
-| Control                                                                  | Where                                 | Test               |
-| ------------------------------------------------------------------------ | ------------------------------------- | ------------------ |
-| Strict Zod schemas: unknown keys rejected, types coerced, lengths capped | `packages/shared/src/schemas`         | all suites         |
-| NoSQL operator / prototype-pollution keys rejected in bodies             | `middleware/sanitize.ts`              | `security.test.ts` |
-| `simple` query parser: no nested objects from query strings              | `app.ts`                              | `security.test.ts` |
-| Regex input escaped before search                                        | `lib/http.ts › escapeRegex`           | `leads.test.ts`    |
-| `$literal` for user values inside aggregation-pipeline updates           | `leads.service.ts › bulkLeads`        | `leads.test.ts`    |
-| Only http(s) URLs stored (no `javascript:` links)                        | `schemas/common.ts › optionalHttpUrl` | `leads.test.ts`    |
-| `<`/`>` refused in names; emails HTML-escaped                            | schemas, `auth/emails.ts`             | —                  |
-| Explicit DTO mappers; hashes are `select: false`                         | `*.mapper.ts`, models                 | `security.test.ts` |
-| 100 KB body limit; consistent error bodies, no stack traces outside dev  | `app.ts`, `middleware/error.ts`       | `security.test.ts` |
+| Control                                                                                                   | Where                                  | Test               |
+| --------------------------------------------------------------------------------------------------------- | -------------------------------------- | ------------------ |
+| Strict Zod schemas: unknown keys rejected, types coerced, lengths capped                                  | `packages/shared/src/schemas`          | all suites         |
+| NoSQL operator / prototype-pollution keys rejected in bodies                                              | `middleware/sanitize.ts`               | `security.test.ts` |
+| `simple` query parser: no nested objects from query strings                                               | `app.ts`                               | `security.test.ts` |
+| Regex input escaped before search                                                                         | `lib/http.ts › escapeRegex`            | `leads.test.ts`    |
+| `$literal` for user values inside aggregation-pipeline updates                                            | `leads.service.ts › bulkLeads`         | `leads.test.ts`    |
+| Only http(s) URLs stored (no `javascript:` links)                                                         | `schemas/common.ts › optionalHttpUrl`  | `leads.test.ts`    |
+| Rich text (notes) sanitised server-side against a shared allow-list, and again in the browser (DOMPurify) | `lib/richText.ts`, `NOTE_ALLOWED_TAGS` | `notes.test.ts`    |
+| Reminder emails HTML-escaped; no header injection via task titles                                         | `tasks/reminders.ts`                   | `tasks.test.ts`    |
+| `<`/`>` refused in names; emails HTML-escaped                                                             | schemas, `auth/emails.ts`              | —                  |
+| Explicit DTO mappers; hashes are `select: false`                                                          | `*.mapper.ts`, models                  | `security.test.ts` |
+| 100 KB body limit; consistent error bodies, no stack traces outside dev                                   | `app.ts`, `middleware/error.ts`        | `security.test.ts` |
 
 ## Transport & platform
 

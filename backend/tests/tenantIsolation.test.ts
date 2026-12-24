@@ -2,7 +2,10 @@ import { Types } from 'mongoose';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { runInTenant } from '../src/lib/context.js';
 import { TenantIsolationError } from '../src/lib/errors.js';
+import { Company } from '../src/modules/companies/company.model.js';
 import { Lead } from '../src/modules/leads/lead.model.js';
+import { Note } from '../src/modules/notes/note.model.js';
+import { Task } from '../src/modules/tasks/task.model.js';
 import { User } from '../src/modules/users/user.model.js';
 import { api, bearer, createLead, registerOrg, type TestUser } from './helpers/api.js';
 
@@ -92,6 +95,19 @@ describe('tenant plugin (data layer)', () => {
     await expect(Lead.updateMany({}, { $set: { score: 1 } })).rejects.toBeInstanceOf(TenantIsolationError);
     await expect(Lead.deleteMany({})).rejects.toBeInstanceOf(TenantIsolationError);
     await expect(Lead.create({ firstName: 'X', status: 'new' })).rejects.toBeInstanceOf(TenantIsolationError);
+  });
+
+  it.each([
+    ['Company', () => Company.find(), () => Company.create({ name: 'X' })],
+    ['Task', () => Task.find(), () => Task.create({ title: 'X' })],
+    [
+      'Note',
+      () => Note.find(),
+      () => Note.create({ parentType: 'lead', parentId: new Types.ObjectId(), body: '<p>x</p>' }),
+    ],
+  ])('fails closed for %s too', async (_name, read, write) => {
+    await expect(read()).rejects.toBeInstanceOf(TenantIsolationError);
+    await expect(write()).rejects.toBeInstanceOf(TenantIsolationError);
   });
 
   it('stamps orgId on inserts and blocks cross-tenant writes', async () => {

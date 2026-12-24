@@ -2,8 +2,10 @@ import { AnimatePresence, motion } from 'motion/react';
 import { useEffect } from 'react';
 import { useLocation, useOutlet } from 'react-router';
 import { pageTransition } from '@/components/motion/variants';
+import { CompanyFormDrawer } from '@/features/companies/CompanyFormDrawer';
 import { LeadFormDrawer } from '@/features/leads/LeadFormDrawer';
 import { useLeadDrawer } from '@/features/leads/lead-drawer-store';
+import { TaskFormDialog } from '@/features/tasks/TaskFormDialog';
 import { useAuth } from '@/lib/auth-store';
 import { hasPermission } from '@/lib/permissions';
 import { Banners } from './Banners';
@@ -56,6 +58,8 @@ export function AppShell() {
       </div>
       <CommandPalette />
       <LeadFormDrawer />
+      <CompanyFormDrawer />
+      <TaskFormDialog />
     </div>
   );
 }

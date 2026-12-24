@@ -1,28 +1,30 @@
 import { model, Schema, type Types } from 'mongoose';
-import type { ActivityType } from '@rankone/shared';
+import type { ActivityEntityType, ActivityType } from '@rankone/shared';
 import { tenantPlugin } from '../../db/tenantPlugin.js';
 
-/** Business activity feed (what happened to a lead), shown on timelines and the dashboard. */
+/** Business activity feed (what happened to a lead or company), shown on timelines and the dashboard. */
 export interface ActivityDoc {
   _id: Types.ObjectId;
   orgId: Types.ObjectId;
   type: ActivityType;
-  entityType: 'lead' | 'member';
+  entityType: ActivityEntityType;
   entityId: Types.ObjectId;
   entityLabel: string | null;
   actorId: Types.ObjectId | null;
   changes: Record<string, { from: unknown; to: unknown }> | null;
+  detail: string | null;
   createdAt: Date;
 }
 
 const activitySchema = new Schema<ActivityDoc>(
   {
     type: { type: String, required: true },
-    entityType: { type: String, enum: ['lead', 'member'], required: true },
+    entityType: { type: String, enum: ['lead', 'company', 'member'], required: true },
     entityId: { type: Schema.Types.ObjectId, required: true },
     entityLabel: { type: String, default: null },
     actorId: { type: Schema.Types.ObjectId, ref: 'User', default: null },
     changes: { type: Schema.Types.Mixed, default: null },
+    detail: { type: String, default: null },
   },
   { timestamps: { createdAt: true, updatedAt: false } },
 );

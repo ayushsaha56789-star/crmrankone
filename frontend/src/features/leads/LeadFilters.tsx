@@ -15,13 +15,13 @@ import { useLeadTags } from './api';
 import { useLeadStatuses } from './hooks';
 import type { LeadFilters } from './useLeadFilters';
 
-interface Option {
+export interface FilterOption {
   value: string;
   label: string;
   color?: string;
 }
 
-function MultiFilter({
+export function MultiFilter({
   label,
   options,
   selected,
@@ -30,7 +30,7 @@ function MultiFilter({
   emptyText = 'Nothing to filter yet',
 }: {
   label: string;
-  options: Option[];
+  options: FilterOption[];
   selected: string[];
   onChange: (values: string[]) => void;
   searchable?: boolean;
@@ -208,7 +208,7 @@ export function LeadFilterBar({
     if (debounced !== latest.current.q) latest.current.update({ q: debounced });
   }, [debounced]);
 
-  const ownerOptions: Option[] = [
+  const ownerOptions: FilterOption[] = [
     { value: 'unassigned', label: 'Unassigned' },
     ...owners.map((o) => ({ value: o.id, label: o.id === meId ? `${o.fullName} (you)` : o.fullName })),
   ];

@@ -4,8 +4,10 @@ import { logger } from './config/logger.js';
 import { createApp } from './app.js';
 import { connectDatabase, disconnectDatabase } from './db/connect.js';
 import { cache, initCache } from './lib/cache.js';
+import { startReminderScheduler } from './modules/tasks/reminders.js';
 
 let server: Server | undefined;
+let stopReminders: (() => void) | undefined;
 let shuttingDown = false;
 
 async function start() {
@@ -16,6 +18,7 @@ async function start() {
   });
   server.headersTimeout = 65_000;
   server.requestTimeout = 30_000;
+  stopReminders = startReminderScheduler();
 }
 
 async function shutdown(signal: string) {
@@ -23,6 +26,7 @@ async function shutdown(signal: string) {
   shuttingDown = true;
   logger.info({ signal }, 'Shutting down gracefully');
   const force = setTimeout(() => process.exit(1), 15_000).unref();
+  stopReminders?.();
   try {
     await new Promise<void>((resolve) => (server ? server.close(() => resolve()) : resolve()));
     await Promise.allSettled([disconnectDatabase(), cache().close()]);

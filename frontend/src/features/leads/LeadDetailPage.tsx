@@ -6,25 +6,27 @@ import {
   Building,
   ChevronDown,
   Clock,
-  ExternalLink,
   Globe,
   Link as LinkIcon,
   MapPin,
+  NotebookPen,
   Pencil,
   Phone,
+  SquareCheckBig,
   Trash,
   UserRound,
 } from 'lucide-react';
 import { motion } from 'motion/react';
-import { useState, type ReactNode } from 'react';
+import { useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
 import { toast } from 'sonner';
 import { ActivityTimeline } from '@/components/activity/ActivityTimeline';
-import { fadeUp, staggerContainer } from '@/components/motion/variants';
+import { staggerContainer } from '@/components/motion/variants';
 import { Avatar } from '@/components/ui/avatar';
 import { StatusPill } from '@/components/ui/badge';
 import { Button, buttonClasses } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { Detail, ExternalAnchor } from '@/components/ui/detail';
 import { ConfirmDialog } from '@/components/ui/dialog';
 import { EmptyState } from '@/components/ui/empty-state';
 import {
@@ -38,7 +40,9 @@ import {
 } from '@/components/ui/menu';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Tabs } from '@/components/ui/tabs';
+import { NotesPanel } from '@/features/notes/NotesPanel';
 import { useOwnerOptions } from '@/features/settings/api';
+import { TasksPanel } from '@/features/tasks/TasksPanel';
 import { usePermission } from '@/hooks/usePermission';
 import { isApiError } from '@/lib/api';
 import { formatCurrency, formatDate, formatDateTime, formatRelative } from '@/lib/utils';
@@ -46,36 +50,8 @@ import { useDeleteLead, useLead, useLeadActivity, useUpdateLead } from './api';
 import { useCurrency, useLeadStatuses } from './hooks';
 import { useLeadDrawer } from './lead-drawer-store';
 
-type Tab = 'overview' | 'activity';
-
-function Detail({ icon, label, children }: { icon: ReactNode; label: string; children: ReactNode }) {
-  return (
-    <motion.div variants={fadeUp} className="flex items-start gap-3 py-2.5">
-      <span className="mt-0.5 text-fg-subtle [&_svg]:size-4">{icon}</span>
-      <div className="min-w-0 flex-1">
-        <dt className="text-xs text-fg-subtle">{label}</dt>
-        <dd className="mt-0.5 truncate text-sm text-fg">
-          {children ?? <span className="text-fg-subtle">—</span>}
-        </dd>
-      </div>
-    </motion.div>
-  );
-}
-
-function ExternalAnchor({ href, children }: { href: string; children: ReactNode }) {
-  // href is validated server-side to be http(s); rel prevents tab-nabbing.
-  return (
-    <a
-      href={href}
-      target="_blank"
-      rel="noopener noreferrer nofollow"
-      className="inline-flex items-center gap-1 text-primary hover:underline"
-    >
-      {children}
-      <ExternalLink className="size-3" />
-    </a>
-  );
-}
+type Tab = 'overview' | 'tasks' | 'notes' | 'activity';
+const TABS: Tab[] = ['overview', 'tasks', 'notes', 'activity'];
 
 function Header({ lead }: { lead: LeadDTO }) {
   const { statuses, get } = useLeadStatuses();
@@ -190,7 +166,10 @@ export function LeadDetailPage() {
   const { id } = useParams();
   const navigate = useNavigate();
   const [params, setParams] = useSearchParams();
-  const tab: Tab = params.get('tab') === 'activity' ? 'activity' : 'overview';
+  const canTasks = usePermission('tasks:view');
+  const allowed = TABS.filter((t) => t !== 'tasks' || canTasks);
+  const requested = params.get('tab') as Tab | null;
+  const tab: Tab = requested && allowed.includes(requested) ? requested : 'overview';
   const lead = useLead(id);
   const activity = useLeadActivity(tab === 'activity' ? id : undefined);
   const openEdit = useLeadDrawer((s) => s.openEdit);
@@ -290,13 +269,21 @@ export function LeadDetailPage() {
             { replace: true },
           )
         }
-        items={[
-          { value: 'overview', label: 'Overview', icon: <UserRound /> },
-          { value: 'activity', label: 'Activity', icon: <Activity /> },
-        ]}
+        items={(
+          [
+            { value: 'overview', label: 'Overview', icon: <UserRound /> },
+            { value: 'tasks', label: 'Tasks', icon: <SquareCheckBig /> },
+            { value: 'notes', label: 'Notes', icon: <NotebookPen /> },
+            { value: 'activity', label: 'Activity', icon: <Activity /> },
+          ] as const
+        ).filter((i) => allowed.includes(i.value))}
       />
 
-      {tab === 'overview' ? (
+      {tab === 'tasks' ? (
+        <TasksPanel related={{ type: 'lead', id: l.id, label: l.fullName }} />
+      ) : tab === 'notes' ? (
+        <NotesPanel parentType="lead" parentId={l.id} label={l.fullName} />
+      ) : tab === 'overview' ? (
         <div className="grid gap-6 lg:grid-cols-3">
           <Card className="lg:col-span-2">
             <CardHeader>
@@ -324,7 +311,13 @@ export function LeadDetailPage() {
                   )}
                 </Detail>
                 <Detail icon={<Building />} label="Company">
-                  {l.companyName}
+                  {l.company ? (
+                    <Link to={`/companies/${l.company.id}`} className="text-primary hover:underline">
+                      {l.company.name}
+                    </Link>
+                  ) : (
+                    l.companyName
+                  )}
                 </Detail>
                 <Detail icon={<Globe />} label="Website">
                   {l.website && (

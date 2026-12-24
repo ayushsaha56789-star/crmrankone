@@ -74,6 +74,7 @@ export function MenuSeparator({ className }: { className?: string }) {
 export const Popover = RadixPopover.Root;
 export const PopoverTrigger = RadixPopover.Trigger;
 export const PopoverClose = RadixPopover.Close;
+export const PopoverAnchor = RadixPopover.Anchor;
 
 export function PopoverContent({
   className,

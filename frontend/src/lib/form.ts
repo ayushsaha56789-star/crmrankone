@@ -1,6 +1,6 @@
 import type { FieldValues, Path, UseFormSetError } from 'react-hook-form';
 import { toast } from 'sonner';
-import { isApiError } from './api';
+import { errorToastId, isApiError } from './api';
 
 /**
  * Maps a VALIDATION_ERROR's `fields` onto react-hook-form errors.
@@ -31,5 +31,5 @@ export function handleFormError<T extends FieldValues>(
 ): void {
   if (isApiError(error) && error.status === 402) return; // the upgrade dialog handles it
   if (applyServerErrors(error, setError, knownFields)) return;
-  toast.error(error instanceof Error ? error.message : 'Something went wrong');
+  toast.error(error instanceof Error ? error.message : 'Something went wrong', { id: errorToastId(error) });
 }

@@ -30,6 +30,15 @@ export class ApiError extends Error {
   }
 }
 
+/**
+ * Stable toast id for an error. A form and the global mutation handler may both
+ * report the same failure; sharing the id makes sonner show it once.
+ */
+export function errorToastId(error: unknown): string {
+  if (isApiError(error) && error.requestId) return `error:${error.requestId}`;
+  return `error:${error instanceof Error ? error.message : String(error)}`;
+}
+
 export function isApiError(error: unknown): error is ApiError {
   return error instanceof ApiError;
 }

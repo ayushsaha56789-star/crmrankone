@@ -24,8 +24,11 @@ Built in phases, following the CRM blueprint. ✅ done · 🟡 in progress · �
 - ✅ Leads: CRUD, search, URL-synced filters, sort, pagination, bulk actions, kanban board with drag & drop, activity timeline
 - ✅ Configurable lead statuses per workspace
 - ✅ Dashboard: KPIs, 30-day trend, status/source breakdowns, top leads, recent activity
-- ⬜ Companies and contacts (with lead ↔ company links)
-- ⬜ Tasks with reminders, notes (sanitised rich text), files (S3, signed URLs)
+- ✅ Companies: CRUD, domain de-duplication, search and filters, lead ↔ company links (names kept in sync), detail page with people, tasks, notes and activity
+- ✅ Tasks: types, priorities, due dates (incl. all-day), assignees, links to leads/companies, email reminders (sent once, retried), My tasks view with overdue/today/upcoming buckets
+- ✅ Notes: sanitised rich text on leads and companies, pinning, author-only edits
+- ⬜ Contacts (several people per company beyond leads)
+- ⬜ Files (S3, signed URLs)
 - ⬜ Global search (⌘K across leads, companies, deals)
 - ⬜ CSV/Excel import (with dry-run preview) and export
 - ⬜ Custom fields, saved views, per-user column layouts

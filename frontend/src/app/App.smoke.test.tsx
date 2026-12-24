@@ -2,11 +2,14 @@ import {
   DEFAULT_LEAD_STATUSES,
   PERMISSIONS,
   PLAN_CATALOG,
+  type CompanyDTO,
   type DashboardSummary,
   type LeadDTO,
   type MeResponse,
   type MemberDTO,
+  type NoteDTO,
   type RoleDTO,
+  type TaskDTO,
 } from '@rankone/shared';
 import { act, cleanup, render, screen } from '@testing-library/react';
 import { MotionGlobalConfig } from 'motion/react';
@@ -61,6 +64,29 @@ const me: MeResponse = {
   limits: PLAN_CATALOG.free.limits,
   impersonating: false,
 };
+const userRef = { id: user.id, fullName: user.fullName, email: user.email };
+const company: CompanyDTO = {
+  id: 'c1'.padEnd(24, '0'),
+  name: 'Initech',
+  domain: 'initech.test',
+  website: 'https://initech.test',
+  linkedinUrl: null,
+  industry: 'Software',
+  size: '51-200',
+  annualRevenue: 4_500_000,
+  phone: null,
+  address: null,
+  city: 'Austin',
+  country: 'USA',
+  description: 'Makes TPS report software',
+  tags: ['enterprise'],
+  owner: userRef,
+  leadCount: 1,
+  lastActivityAt: now,
+  createdBy: userRef,
+  createdAt: now,
+  updatedAt: now,
+};
 const lead: LeadDTO = {
   id: 'l1'.padEnd(24, '0'),
   firstName: 'Grace',
@@ -69,7 +95,8 @@ const lead: LeadDTO = {
   email: 'grace@navy.test',
   phone: null,
   title: 'Rear Admiral',
-  companyName: 'US Navy',
+  companyName: 'Initech',
+  company: { id: company.id, name: company.name, domain: company.domain },
   website: 'https://navy.test',
   linkedinUrl: null,
   status: 'contacted',
@@ -112,10 +139,51 @@ const summary: DashboardSummary = {
       entityLabel: lead.fullName,
       actor: { id: user.id, fullName: user.fullName, email: user.email },
       changes: null,
+      detail: null,
       createdAt: now,
     },
   ],
 };
+const task: TaskDTO = {
+  id: 't1'.padEnd(24, '0'),
+  title: 'Send the pilot proposal',
+  description: null,
+  type: 'email',
+  priority: 'high',
+  status: 'open',
+  dueAt: new Date(Date.now() + 3_600_000).toISOString(),
+  allDay: false,
+  remindAt: null,
+  reminderSentAt: null,
+  assignee: userRef,
+  related: { type: 'lead', id: lead.id, label: lead.fullName },
+  completedAt: null,
+  completedBy: null,
+  createdBy: userRef,
+  createdAt: now,
+  updatedAt: now,
+};
+const note: NoteDTO = {
+  id: 'n1'.padEnd(24, '0'),
+  parentType: 'lead',
+  parentId: lead.id,
+  body: '<p>Prefers <strong>email</strong> over calls</p><img src=x onerror="alert(1)">',
+  text: 'Prefers email over calls',
+  pinned: true,
+  author: userRef,
+  editedAt: null,
+  createdAt: now,
+  updatedAt: now,
+  canEdit: true,
+  canDelete: true,
+};
+const page = <T,>(results: T[]) => ({
+  results,
+  page: 1,
+  limit: 25,
+  totalPages: 1,
+  totalResults: results.length,
+});
 const member: MemberDTO = { ...user, role: { id: role.id, name: role.name } };
 
 function respond(path: string): unknown {
@@ -135,6 +203,23 @@ function respond(path: string): unknown {
   if (path === '/v1/leads/tags') return ['vip'];
   if (path === `/v1/leads/${lead.id}`) return lead;
   if (path === `/v1/leads/${lead.id}/activity`) return summary.recentActivity;
+  if (path === '/v1/companies') return page([company]);
+  if (path === '/v1/companies/industries') return ['Software'];
+  if (path === `/v1/companies/${company.id}`) return company;
+  if (path === `/v1/companies/${company.id}/activity`)
+    return [
+      {
+        ...summary.recentActivity[0],
+        id: 'a2',
+        type: 'company.created',
+        entityType: 'company',
+        entityId: company.id,
+        entityLabel: company.name,
+      },
+    ];
+  if (path === '/v1/tasks') return page([task]);
+  if (path === '/v1/tasks/summary') return { overdue: 0, today: 1, upcoming: 0, noDueDate: 0, open: 1 };
+  if (path === '/v1/notes') return page([note]);
   if (path === '/v1/users') return [member];
   if (path === '/v1/users/invites') return [];
   if (path === '/v1/roles') return [role];
@@ -223,6 +308,14 @@ describe('app smoke', () => {
     await visit('/leads?view=board', 'Drop leads here');
     await visit(`/leads/${lead.id}`, 'Compiler pioneer');
     await visit(`/leads/${lead.id}?tab=activity`, /created/);
+    await visit(`/leads/${lead.id}?tab=tasks`, 'Send the pilot proposal');
+    await visit(`/leads/${lead.id}?tab=notes`, 'email');
+    expect(document.querySelector('img')).toBeNull(); // note HTML is sanitised before rendering
+    await visit('/companies', 'initech.test');
+    await visit(`/companies/${company.id}`, 'Makes TPS report software');
+    await visit(`/companies/${company.id}?tab=people`, 'Grace Hopper');
+    await visit(`/companies/${company.id}?tab=activity`, /added the company/);
+    await visit('/tasks', 'Send the pilot proposal');
     await visit('/settings/profile', 'How you appear to your teammates.');
     await visit('/settings/security', 'Active sessions');
     await visit('/settings/members', 'People in this workspace and the role each one has.');

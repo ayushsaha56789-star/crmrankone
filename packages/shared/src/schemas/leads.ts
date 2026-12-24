@@ -3,10 +3,13 @@ import { LEAD_SORT_FIELDS, LEAD_SOURCES } from '../leads.js';
 import {
   csvList,
   emailSchema,
+  noAngleBrackets,
   objectIdSchema,
   optionalHttpUrl,
   optionalText,
   paginationQuerySchema,
+  tagSchema,
+  tagsSchema,
 } from './common.js';
 
 const statusKey = z
@@ -16,25 +19,13 @@ const statusKey = z
   .max(32)
   .regex(/^[a-z0-9_]+$/, 'Invalid status');
 
-const tagSchema = z
-  .string()
-  .trim()
-  .min(1)
-  .max(32, 'Tags can be at most 32 characters')
-  .refine((v) => !/[<>]/.test(v), 'Contains invalid characters');
-
-const tagsSchema = z
-  .array(tagSchema)
-  .max(20, 'Use at most 20 tags')
-  .transform((tags) => [...new Set(tags.map((t) => t.toLowerCase()))]);
-
 const leadFields = {
   firstName: z
     .string()
     .trim()
     .min(1, 'First name is required')
     .max(60)
-    .refine((v) => !/[<>]/.test(v), 'Contains invalid characters'),
+    .refine(noAngleBrackets, 'Contains invalid characters'),
   lastName: optionalText(60),
   email: z
     .union([z.literal(''), emailSchema])
@@ -44,6 +35,8 @@ const leadFields = {
   phone: optionalText(32),
   title: optionalText(100),
   companyName: optionalText(120),
+  /** Links the lead to a company record; the server then keeps companyName in sync with it. */
+  companyId: objectIdSchema.nullable().optional(),
   website: optionalHttpUrl,
   linkedinUrl: optionalHttpUrl,
   status: statusKey.optional(),
@@ -76,6 +69,7 @@ export const leadListQuerySchema = paginationQuerySchema.extend({
   source: csvList(z.enum(LEAD_SOURCES)).optional(),
   ownerId: csvList(z.union([objectIdSchema, z.literal('unassigned')])).optional(),
   tag: csvList(tagSchema).optional(),
+  companyId: csvList(objectIdSchema).optional(),
   createdFrom: isoDate.optional(),
   createdTo: isoDate.optional(),
 });

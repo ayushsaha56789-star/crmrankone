@@ -83,6 +83,24 @@ export const router = createBrowserRouter([
                 ),
               },
               {
+                path: 'companies',
+                lazy: page(
+                  () => import('@/features/companies/CompaniesPage').then((m) => m.CompaniesPage),
+                  'companies:view',
+                ),
+              },
+              {
+                path: 'companies/:id',
+                lazy: page(
+                  () => import('@/features/companies/CompanyDetailPage').then((m) => m.CompanyDetailPage),
+                  'companies:view',
+                ),
+              },
+              {
+                path: 'tasks',
+                lazy: page(() => import('@/features/tasks/TasksPage').then((m) => m.TasksPage), 'tasks:view'),
+              },
+              {
                 path: 'settings',
                 lazy: page(() => import('@/features/settings/SettingsLayout').then((m) => m.SettingsLayout)),
                 children: [
