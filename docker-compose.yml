@@ -1,0 +1,68 @@
+# Full local stack: MongoDB, Redis, Mailpit (catches emails), API and web.
+#   cp .env.example .env    # then set the two secrets
+#   docker compose up --build
+# Web: http://localhost:8080   Mail inbox: http://localhost:8025
+name: rankone
+
+services:
+  mongo:
+    image: mongo:7
+    restart: unless-stopped
+    ports: ['127.0.0.1:27017:27017']
+    volumes: ['mongo-data:/data/db']
+    healthcheck:
+      test: ['CMD', 'mongosh', '--quiet', '--eval', 'db.adminCommand("ping").ok']
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    command: ['redis-server', '--appendonly', 'yes']
+    ports: ['127.0.0.1:6379:6379']
+    volumes: ['redis-data:/data']
+    healthcheck:
+      test: ['CMD', 'redis-cli', 'ping']
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  mailpit:
+    image: axllent/mailpit:latest
+    restart: unless-stopped
+    ports: ['127.0.0.1:8025:8025', '127.0.0.1:1025:1025']
+
+  api:
+    build: { context: ., dockerfile: backend/Dockerfile }
+    init: true
+    restart: unless-stopped
+    depends_on:
+      mongo: { condition: service_healthy }
+      redis: { condition: service_healthy }
+    environment:
+      # Development mode because production insists on https + secure cookies.
+      # Redis and SMTP (Mailpit) are wired exactly as in production.
+      NODE_ENV: development
+      PORT: 4000
+      MONGODB_URI: mongodb://mongo:27017/rankone
+      REDIS_URL: redis://redis:6379
+      APP_URL: http://localhost:8080
+      CORS_ORIGINS: http://localhost:8080
+      TRUST_PROXY: 1
+      COOKIE_SECURE: 'false'
+      SMTP_HOST: mailpit
+      SMTP_PORT: 1025
+      JWT_ACCESS_SECRET: ${JWT_ACCESS_SECRET:?Set JWT_ACCESS_SECRET in .env}
+      ENCRYPTION_KEY: ${ENCRYPTION_KEY:?Set ENCRYPTION_KEY in .env}
+    expose: ['4000']
+
+  web:
+    build: { context: ., dockerfile: frontend/Dockerfile }
+    restart: unless-stopped
+    depends_on: [api]
+    ports: ['127.0.0.1:8080:8080']
+
+volumes:
+  mongo-data:
+  redis-data:

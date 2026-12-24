@@ -1,0 +1,156 @@
+import { Types } from 'mongoose';
+import { beforeAll, describe, expect, it } from 'vitest';
+import { runInTenant } from '../src/lib/context.js';
+import { TenantIsolationError } from '../src/lib/errors.js';
+import { Lead } from '../src/modules/leads/lead.model.js';
+import { User } from '../src/modules/users/user.model.js';
+import { api, bearer, createLead, registerOrg, type TestUser } from './helpers/api.js';
+
+describe('tenant isolation (HTTP)', () => {
+  let orgA: TestUser;
+  let orgB: TestUser;
+  let leadB: { id: string };
+
+  beforeAll(async () => {
+    orgA = await registerOrg({ organizationName: 'Org A' });
+    orgB = await registerOrg({ organizationName: 'Org B' });
+    await createLead(orgA, { firstName: 'Alpha', email: 'shared@example.com', tags: ['a-only'] });
+    leadB = await createLead(orgB, { firstName: 'Bravo', email: 'shared@example.com', tags: ['b-only'] });
+  });
+
+  it('lets two workspaces use the same lead email', async () => {
+    const res = await api().get('/v1/leads').set(bearer(orgB));
+    expect(res.body.results.map((l: { firstName: string }) => l.firstName)).toEqual(['Bravo']);
+  });
+
+  it('never lists another workspace’s leads', async () => {
+    const res = await api().get('/v1/leads').set(bearer(orgA));
+    expect(res.status).toBe(200);
+    expect(res.body.totalResults).toBe(1);
+    expect(res.body.results[0].firstName).toBe('Alpha');
+  });
+
+  it('returns 404 (not 403) for another workspace’s lead id', async () => {
+    const read = await api().get(`/v1/leads/${leadB.id}`).set(bearer(orgA));
+    expect(read.status).toBe(404);
+  });
+
+  it('cannot update, move or delete another workspace’s lead', async () => {
+    const patch = await api().patch(`/v1/leads/${leadB.id}`).set(bearer(orgA)).send({ firstName: 'Hacked' });
+    const move = await api()
+      .patch(`/v1/leads/${leadB.id}/move`)
+      .set(bearer(orgA))
+      .send({ status: 'qualified' });
+    const del = await api().delete(`/v1/leads/${leadB.id}`).set(bearer(orgA));
+    const bulk = await api()
+      .post('/v1/leads/bulk')
+      .set(bearer(orgA))
+      .send({ action: 'delete', ids: [leadB.id] });
+    expect([patch.status, move.status, del.status]).toEqual([404, 404, 404]);
+    expect(bulk.body).toEqual({ matched: 0, modified: 0 });
+
+    const stillThere = await api().get(`/v1/leads/${leadB.id}`).set(bearer(orgB));
+    expect(stillThere.status).toBe(200);
+    expect(stillThere.body.firstName).toBe('Bravo');
+  });
+
+  it('scopes distinct (tags), aggregates (board, dashboard) and members', async () => {
+    const tags = await api().get('/v1/leads/tags').set(bearer(orgA));
+    expect(tags.body).toEqual(['a-only']);
+
+    const board = await api().get('/v1/leads/board').set(bearer(orgA));
+    const total = board.body.columns.reduce((n: number, c: { total: number }) => n + c.total, 0);
+    expect(total).toBe(1);
+
+    const dash = await api().get('/v1/dashboard/summary').set(bearer(orgA));
+    expect(dash.body.totals.leads).toBe(1);
+
+    const members = await api().get('/v1/users').set(bearer(orgA));
+    expect(members.body.map((m: { email: string }) => m.email)).toEqual([orgA.email]);
+  });
+
+  it('rejects a token for a workspace the user is not in (x-org-id) unless platform admin', async () => {
+    const res = await api().get('/v1/leads').set(bearer(orgA)).set('x-org-id', orgB.me.organization.id);
+    expect(res.status).toBe(403);
+  });
+
+  it('cannot assign a lead to a member of another workspace', async () => {
+    const res = await api()
+      .post('/v1/leads')
+      .set(bearer(orgA))
+      .send({ firstName: 'Cross', ownerId: orgB.me.user.id });
+    expect(res.status).toBe(400);
+    expect(res.body.fields.ownerId).toBeDefined();
+  });
+});
+
+describe('tenant plugin (data layer)', () => {
+  it('fails closed when there is no tenant in context', async () => {
+    await expect(Lead.find()).rejects.toBeInstanceOf(TenantIsolationError);
+    await expect(Lead.countDocuments()).rejects.toBeInstanceOf(TenantIsolationError);
+    await expect(Lead.aggregate([{ $match: {} }])).rejects.toBeInstanceOf(TenantIsolationError);
+    await expect(Lead.updateMany({}, { $set: { score: 1 } })).rejects.toBeInstanceOf(TenantIsolationError);
+    await expect(Lead.deleteMany({})).rejects.toBeInstanceOf(TenantIsolationError);
+    await expect(Lead.create({ firstName: 'X', status: 'new' })).rejects.toBeInstanceOf(TenantIsolationError);
+  });
+
+  it('stamps orgId on inserts and blocks cross-tenant writes', async () => {
+    const orgId = new Types.ObjectId().toString();
+    const otherOrg = new Types.ObjectId();
+    await runInTenant(orgId, async () => {
+      const [doc] = await Lead.insertMany([{ firstName: 'Ins', status: 'new' }]);
+      expect(String(doc!.orgId)).toBe(orgId);
+
+      const created = await Lead.create({ firstName: 'Cre', status: 'new' });
+      expect(String(created.orgId)).toBe(orgId);
+
+      await expect(Lead.create({ firstName: 'Evil', status: 'new', orgId: otherOrg })).rejects.toBeInstanceOf(
+        TenantIsolationError,
+      );
+      await expect(
+        Lead.insertMany([{ firstName: 'Evil', status: 'new', orgId: otherOrg }]),
+      ).rejects.toBeInstanceOf(TenantIsolationError);
+    });
+  });
+
+  it('cannot move a document to another tenant via update', async () => {
+    const orgId = new Types.ObjectId().toString();
+    await runInTenant(orgId, async () => {
+      const lead = await Lead.create({ firstName: 'Stay', status: 'new' });
+      await Lead.updateOne({ _id: lead._id }, { $set: { orgId: new Types.ObjectId() } });
+      const reloaded = await Lead.findById(lead._id).lean();
+      expect(String(reloaded!.orgId)).toBe(orgId);
+    });
+  });
+
+  it('blocks uncorrelated $lookup, $unionWith, bulkWrite and estimatedDocumentCount', async () => {
+    await runInTenant(new Types.ObjectId().toString(), async () => {
+      await expect(
+        Lead.aggregate([{ $lookup: { from: 'users', pipeline: [{ $match: {} }], as: 'everyone' } }]),
+      ).rejects.toBeInstanceOf(TenantIsolationError);
+      await expect(
+        Lead.aggregate([{ $facet: { x: [{ $lookup: { from: 'users', pipeline: [], as: 'u' } }] } }]),
+      ).rejects.toBeInstanceOf(TenantIsolationError);
+      await expect(Lead.aggregate([{ $unionWith: { coll: 'leads' } }])).rejects.toBeInstanceOf(
+        TenantIsolationError,
+      );
+      await expect(Lead.bulkWrite([{ deleteMany: { filter: {} } }])).rejects.toBeInstanceOf(
+        TenantIsolationError,
+      );
+      await expect(Lead.estimatedDocumentCount()).rejects.toBeInstanceOf(TenantIsolationError);
+    });
+  });
+
+  it('filters reads to the tenant in context', async () => {
+    const orgA = new Types.ObjectId().toString();
+    const orgB = new Types.ObjectId().toString();
+    await runInTenant(orgA, () => Lead.create({ firstName: 'InA', status: 'new' }));
+    await runInTenant(orgB, () => Lead.create({ firstName: 'InB', status: 'new' }));
+    const names = await runInTenant(orgA, async () => (await Lead.find().lean()).map((l) => l.firstName));
+    expect(names).toEqual(['InA']);
+    const counted = await runInTenant(orgB, () => Lead.distinct('firstName'));
+    expect(counted).toEqual(['InB']);
+    const users = await runInTenant(orgB, () => User.countDocuments());
+    expect(users).toBe(0);
+  });
+});

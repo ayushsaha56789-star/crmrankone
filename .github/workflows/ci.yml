@@ -1,0 +1,114 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main, develop, production]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  # Set the repo variable CI_RUNS_ON to '["self-hosted","linux"]' to move jobs to your own runners.
+  NODE_VERSION: '22'
+
+jobs:
+  changes:
+    runs-on: ${{ fromJSON(vars.CI_RUNS_ON || '"ubuntu-latest"') }}
+    outputs:
+      backend: ${{ steps.filter.outputs.backend }}
+      frontend: ${{ steps.filter.outputs.frontend }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dorny/paths-filter@v3
+        id: filter
+        with:
+          filters: |
+            shared: &shared
+              - 'packages/shared/**'
+              - 'package-lock.json'
+              - 'tsconfig.base.json'
+            backend:
+              - *shared
+              - 'backend/**'
+            frontend:
+              - *shared
+              - 'frontend/**'
+
+  quality:
+    name: Lint & typecheck
+    runs-on: ${{ fromJSON(vars.CI_RUNS_ON || '"ubuntu-latest"') }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: '${{ env.NODE_VERSION }}', cache: npm }
+      - run: npm ci --no-audit --no-fund
+        env: { MONGOMS_DISABLE_POSTINSTALL: '1' }
+      - run: npm run lint
+      - run: npm run typecheck
+      - run: npm run format:check
+
+  backend:
+    name: Backend tests
+    needs: changes
+    if: needs.changes.outputs.backend == 'true'
+    runs-on: ${{ fromJSON(vars.CI_RUNS_ON || '"ubuntu-latest"') }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: '${{ env.NODE_VERSION }}', cache: npm }
+      - name: Cache MongoDB test binary
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/mongodb-binaries
+          key: mongodb-binaries-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
+      - run: npm ci --no-audit --no-fund
+      - run: npm run test -w backend
+      - run: npm run build -w packages/shared && npm run build -w backend
+
+  frontend:
+    name: Frontend tests & build
+    needs: changes
+    if: needs.changes.outputs.frontend == 'true'
+    runs-on: ${{ fromJSON(vars.CI_RUNS_ON || '"ubuntu-latest"') }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: '${{ env.NODE_VERSION }}', cache: npm }
+      - run: npm ci --no-audit --no-fund
+        env: { MONGOMS_DISABLE_POSTINSTALL: '1' }
+      - run: npm run test -w frontend
+      - run: npm run build -w frontend
+
+  docker:
+    name: Docker images build
+    needs: [backend, frontend]
+    if: always() && !contains(needs.*.result, 'failure') && github.event_name == 'push'
+    runs-on: ${{ fromJSON(vars.CI_RUNS_ON || '"ubuntu-latest"') }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - name: Build API image
+        uses: docker/build-push-action@v6
+        with:
+          {
+            context: .,
+            file: backend/Dockerfile,
+            push: false,
+            cache-from: type=gha,
+            cache-to: 'type=gha,mode=max',
+          }
+      - name: Build web image
+        uses: docker/build-push-action@v6
+        with:
+          {
+            context: .,
+            file: frontend/Dockerfile,
+            push: false,
+            cache-from: type=gha,
+            cache-to: 'type=gha,mode=max',
+          }

@@ -1,0 +1,48 @@
+import type { Server } from 'node:http';
+import { env } from './config/env.js';
+import { logger } from './config/logger.js';
+import { createApp } from './app.js';
+import { connectDatabase, disconnectDatabase } from './db/connect.js';
+import { cache, initCache } from './lib/cache.js';
+
+let server: Server | undefined;
+let shuttingDown = false;
+
+async function start() {
+  await connectDatabase();
+  await initCache(env.REDIS_URL);
+  server = createApp().listen(env.PORT, () => {
+    logger.info(`RankOne API listening on http://localhost:${env.PORT} (${env.NODE_ENV})`);
+  });
+  server.headersTimeout = 65_000;
+  server.requestTimeout = 30_000;
+}
+
+async function shutdown(signal: string) {
+  if (shuttingDown) return;
+  shuttingDown = true;
+  logger.info({ signal }, 'Shutting down gracefully');
+  const force = setTimeout(() => process.exit(1), 15_000).unref();
+  try {
+    await new Promise<void>((resolve) => (server ? server.close(() => resolve()) : resolve()));
+    await Promise.allSettled([disconnectDatabase(), cache().close()]);
+    clearTimeout(force);
+    process.exit(0);
+  } catch (err) {
+    logger.error({ err }, 'Error during shutdown');
+    process.exit(1);
+  }
+}
+
+process.on('SIGTERM', () => void shutdown('SIGTERM'));
+process.on('SIGINT', () => void shutdown('SIGINT'));
+process.on('unhandledRejection', (reason) => logger.error({ err: reason }, 'Unhandled promise rejection'));
+process.on('uncaughtException', (err) => {
+  logger.fatal({ err }, 'Uncaught exception');
+  void shutdown('uncaughtException');
+});
+
+start().catch((err: unknown) => {
+  logger.fatal({ err }, 'Failed to start');
+  process.exit(1);
+});

@@ -1,0 +1,238 @@
+import {
+  DEFAULT_LEAD_STATUSES,
+  PERMISSIONS,
+  PLAN_CATALOG,
+  type DashboardSummary,
+  type LeadDTO,
+  type MeResponse,
+  type MemberDTO,
+  type RoleDTO,
+} from '@rankone/shared';
+import { act, cleanup, render, screen } from '@testing-library/react';
+import { MotionGlobalConfig } from 'motion/react';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+
+/* Smoke test: boots the real app against a mocked API and visits every screen. */
+
+const now = new Date().toISOString();
+const user = {
+  id: 'u1'.padEnd(24, '0'),
+  email: 'ada@acme.test',
+  firstName: 'Ada',
+  lastName: 'Lovelace',
+  fullName: 'Ada Lovelace',
+  title: null,
+  phone: null,
+  timezone: null,
+  status: 'active' as const,
+  emailVerified: false,
+  isOwner: true,
+  isPlatformAdmin: false,
+  roleId: 'r1'.padEnd(24, '0'),
+  lastLoginAt: now,
+  createdAt: now,
+};
+const role: RoleDTO = {
+  id: user.roleId,
+  key: 'admin',
+  name: 'Admin',
+  description: 'Full access',
+  permissions: [...PERMISSIONS],
+  dataScope: 'org',
+  isSystem: true,
+  memberCount: 1,
+  createdAt: now,
+};
+const me: MeResponse = {
+  user,
+  organization: {
+    id: 'o1'.padEnd(24, '0'),
+    name: 'Acme',
+    slug: 'acme',
+    plan: 'free',
+    timezone: 'UTC',
+    currency: 'USD',
+    leadStatuses: DEFAULT_LEAD_STATUSES,
+    createdAt: now,
+  },
+  role,
+  permissions: [...PERMISSIONS],
+  dataScope: 'org',
+  limits: PLAN_CATALOG.free.limits,
+  impersonating: false,
+};
+const lead: LeadDTO = {
+  id: 'l1'.padEnd(24, '0'),
+  firstName: 'Grace',
+  lastName: 'Hopper',
+  fullName: 'Grace Hopper',
+  email: 'grace@navy.test',
+  phone: null,
+  title: 'Rear Admiral',
+  companyName: 'US Navy',
+  website: 'https://navy.test',
+  linkedinUrl: null,
+  status: 'contacted',
+  source: 'manual',
+  tags: ['vip'],
+  owner: { id: user.id, fullName: user.fullName, email: user.email },
+  value: 120000,
+  score: 72,
+  city: 'Arlington',
+  country: 'USA',
+  description: 'Compiler pioneer',
+  rank: 0,
+  lastActivityAt: now,
+  createdBy: { id: user.id, fullName: user.fullName, email: user.email },
+  createdAt: now,
+  updatedAt: now,
+};
+const summary: DashboardSummary = {
+  totals: {
+    leads: 1,
+    newThisWeek: 1,
+    newLastWeek: 0,
+    openPipelineValue: 120000,
+    converted: 0,
+    conversionRate: 0,
+  },
+  byStatus: [{ status: 'contacted', count: 1, value: 120000 }],
+  bySource: [{ source: 'manual', count: 1 }],
+  trend: Array.from({ length: 30 }, (_, i) => ({
+    date: new Date(Date.now() - (29 - i) * 864e5).toISOString().slice(0, 10),
+    count: i % 3,
+  })),
+  topLeads: [lead],
+  recentActivity: [
+    {
+      id: 'a1',
+      type: 'lead.created',
+      entityType: 'lead',
+      entityId: lead.id,
+      entityLabel: lead.fullName,
+      actor: { id: user.id, fullName: user.fullName, email: user.email },
+      changes: null,
+      createdAt: now,
+    },
+  ],
+};
+const member: MemberDTO = { ...user, role: { id: role.id, name: role.name } };
+
+function respond(path: string): unknown {
+  if (path === '/v1/auth/refresh') return { accessToken: 'tok', expiresIn: 900 };
+  if (path === '/v1/auth/me') return me;
+  if (path === '/v1/dashboard/summary') return summary;
+  if (path === '/v1/leads') return { results: [lead], page: 1, limit: 25, totalPages: 1, totalResults: 1 };
+  if (path === '/v1/leads/board')
+    return {
+      columns: DEFAULT_LEAD_STATUSES.map((s) => ({
+        status: s.key,
+        total: s.key === 'contacted' ? 1 : 0,
+        totalValue: 0,
+        leads: s.key === 'contacted' ? [lead] : [],
+      })),
+    };
+  if (path === '/v1/leads/tags') return ['vip'];
+  if (path === `/v1/leads/${lead.id}`) return lead;
+  if (path === `/v1/leads/${lead.id}/activity`) return summary.recentActivity;
+  if (path === '/v1/users') return [member];
+  if (path === '/v1/users/invites') return [];
+  if (path === '/v1/roles') return [role];
+  if (path === '/v1/teams') return [];
+  if (path === '/v1/auth/sessions')
+    return [
+      {
+        id: 's1',
+        browser: 'Chrome',
+        os: 'Linux',
+        ip: '127.0.0.1',
+        createdAt: now,
+        lastUsedAt: now,
+        current: true,
+      },
+    ];
+  if (path === '/v1/audit-logs')
+    return {
+      results: [
+        {
+          id: 'x',
+          action: 'auth.login',
+          actor: null,
+          ip: '1.1.1.1',
+          userAgent: null,
+          meta: null,
+          createdAt: now,
+        },
+      ],
+      page: 1,
+      limit: 25,
+      totalPages: 1,
+      totalResults: 1,
+    };
+  return undefined;
+}
+
+const errors: string[] = [];
+
+beforeAll(() => {
+  // happy-dom's Web Animations API is incomplete; render animations instantly instead.
+  MotionGlobalConfig.skipAnimations = true;
+  Reflect.deleteProperty(Element.prototype, 'animate');
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (input: RequestInfo | URL) => {
+      const path = new URL(String(input), 'http://localhost').pathname;
+      const body = respond(path);
+      if (body === undefined)
+        return new Response(JSON.stringify({ status: 404, code: 'NOT_FOUND', message: path }), {
+          status: 404,
+        });
+      return new Response(JSON.stringify(body), {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      });
+    }),
+  );
+  vi.spyOn(console, 'error').mockImplementation((...args: unknown[]) => {
+    errors.push(args.map(String).join(' '));
+  });
+});
+
+afterAll(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
+
+describe('app smoke', () => {
+  it('boots, restores the session and renders every main screen', async () => {
+    const { App } = await import('./App');
+    const { router } = await import('./router');
+    render(<App />);
+
+    expect(await screen.findByText('Total leads', {}, { timeout: 4000 })).toBeTruthy();
+    expect(screen.getByText(/Confirm/)).toBeTruthy(); // unverified-email banner
+
+    const visit = async (path: string, text: string | RegExp) => {
+      await act(async () => {
+        await router.navigate(path);
+      });
+      expect(await screen.findAllByText(text, {}, { timeout: 4000 })).not.toHaveLength(0);
+    };
+
+    await visit('/leads', 'Grace Hopper');
+    await visit('/leads?view=board', 'Drop leads here');
+    await visit(`/leads/${lead.id}`, 'Compiler pioneer');
+    await visit(`/leads/${lead.id}?tab=activity`, /created/);
+    await visit('/settings/profile', 'How you appear to your teammates.');
+    await visit('/settings/security', 'Active sessions');
+    await visit('/settings/members', 'People in this workspace and the role each one has.');
+    await visit('/settings/roles', 'Built-in roles');
+    await visit('/settings/teams', 'No teams yet');
+    await visit('/settings/workspace', 'Lead statuses');
+    await visit('/settings/audit', 'auth.login');
+    await visit('/nope', 'This page took a wrong turn');
+
+    const reactErrors = errors.filter((e) => !/not wrapped in act|width\(0\) and height\(0\)/.test(e));
+    expect(reactErrors).toEqual([]);
+  }, 30_000);
+});

@@ -1,0 +1,63 @@
+# Roadmap
+
+Built in phases, following the CRM blueprint. ✅ done · 🟡 in progress · ⬜ planned
+
+## Phase 0 — Skeleton ✅
+
+- ✅ npm-workspaces monorepo: `packages/shared`, `backend`, `frontend`
+- ✅ Express 5 + TypeScript API: feature modules, typed `endpoint()` controllers, consistent errors, request ids, structured logs
+- ✅ Mongo without Docker for local dev (`npm run db`), docker-compose for the full stack (Mongo, Redis, Mailpit, API, web)
+- ✅ React 19 + Vite + Tailwind 4 + Motion app shell, design tokens, light/dark themes
+- ✅ ESLint (flat config) + Prettier, GitHub Actions CI (lint, typecheck, tests, builds, Docker images)
+
+## Phase 1 — Tenancy & auth ✅
+
+- ✅ Organization, User, Role (permission keys + data scope), Team, Invite, Session, AuthToken, AuditLog models
+- ✅ Register (creates workspace on Free plan + 6 system roles), login, rotating refresh cookie with reuse detection, logout
+- ✅ Email verification, forgot/reset password, change password, active sessions & sign-out-others
+- ✅ Invites (email, preview, accept), member role changes and deactivation with instant revocation
+- ✅ Fail-closed tenant plugin + isolation tests; RBAC guards; plan limits (402); audit log
+- ✅ Web: auth screens, single-flight token refresh, route/permission guards, settings (profile, security, members, teams, roles, workspace, audit)
+
+## Phase 2 — Core CRM 🟡
+
+- ✅ Leads: CRUD, search, URL-synced filters, sort, pagination, bulk actions, kanban board with drag & drop, activity timeline
+- ✅ Configurable lead statuses per workspace
+- ✅ Dashboard: KPIs, 30-day trend, status/source breakdowns, top leads, recent activity
+- ⬜ Companies and contacts (with lead ↔ company links)
+- ⬜ Tasks with reminders, notes (sanitised rich text), files (S3, signed URLs)
+- ⬜ Global search (⌘K across leads, companies, deals)
+- ⬜ CSV/Excel import (with dry-run preview) and export
+- ⬜ Custom fields, saved views, per-user column layouts
+
+## Phase 3 — Deals ⬜
+
+Deal pipeline (stages, probability, won/lost reasons), lead → deal conversion, goals, dashboard widgets.
+
+## Phase 4 — Email ⬜
+
+Mailbox OAuth (Google first), send from a lead, templates/signatures/snippets, open/click tracking, unsubscribe, SES bounce webhook, background jobs.
+
+## Phase 5 — Automation ⬜
+
+Multi-step campaigns (sequences, schedules, threading), recurring emails, segments, engagement score with decay.
+
+## Phase 6 — Monetisation ⬜
+
+Stripe plans/subscriptions/webhooks (raw-body route slot is ready), upgrade flows, Super Admin console.
+
+## Phase 7 — AI ⬜
+
+Provider router (Claude / OpenAI), metered credits (reserve → consume → release), AI email writer, lead summaries, ICP builder and scoring.
+
+## Phase 8 — Reporting ⬜
+
+Config-driven reports, exports, scheduled report emails.
+
+## Phase 9 — Reach ⬜
+
+Mobile app (Expo, client generated from OpenAPI), Chrome extension (LinkedIn capture), MCP server + OAuth, Twilio calls, contracts & invoices, form builder.
+
+## Security backlog
+
+MFA (TOTP/passkeys), SSO, container image scanning in CI (Dependabot is on), per-tenant encryption keys for integrations.
