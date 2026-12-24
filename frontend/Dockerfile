@@ -18,7 +18,7 @@ RUN npm run build -w frontend \
   && find frontend/dist -type f -regex '.*\.\(js\|css\|html\|svg\|json\|txt\)$' -exec gzip -9 -k {} \;
 
 # Runs as a non-root user and listens on 8080.
-FROM nginxinc/nginx-unprivileged:1.27-alpine
+FROM nginxinc/nginx-unprivileged:1.31-alpine
 ENV API_UPSTREAM=http://api:4000
 COPY frontend/nginx/security-headers.conf /etc/nginx/snippets/security-headers.conf
 COPY frontend/nginx/default.conf.template /etc/nginx/templates/default.conf.template
