@@ -1,4 +1,7 @@
 import { randomBytes } from 'node:crypto';
+import { rm } from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
 import { afterAll, beforeAll, inject } from 'vitest';
 
 // Must be set before any app module reads the environment.
@@ -8,6 +11,10 @@ process.env.JWT_ACCESS_SECRET = randomBytes(48).toString('base64url');
 process.env.APP_URL = 'http://localhost:5173';
 process.env.CORS_ORIGINS = 'http://localhost:5173';
 process.env.RATE_LIMIT = 'off';
+// Uploaded bytes go to a throw-away directory per test file.
+const uploadDir = path.join(os.tmpdir(), `rankone-test-uploads-${randomBytes(4).toString('hex')}`);
+process.env.FILE_STORAGE_DIR = uploadDir;
+process.env.FILE_MAX_SIZE_MB = '1';
 
 beforeAll(async () => {
   const mongoose = (await import('mongoose')).default;
@@ -23,4 +30,5 @@ afterAll(async () => {
   const mongoose = (await import('mongoose')).default;
   await mongoose.connection.dropDatabase();
   await mongoose.disconnect();
+  await rm(uploadDir, { recursive: true, force: true });
 });

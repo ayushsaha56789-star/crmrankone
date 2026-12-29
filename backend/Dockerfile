@@ -31,6 +31,8 @@ COPY --from=build --chown=node:node /app/packages/shared/package.json ./packages
 COPY --from=build --chown=node:node /app/packages/shared/dist ./packages/shared/dist
 COPY --from=build --chown=node:node /app/backend/package.json ./backend/package.json
 COPY --from=build --chown=node:node /app/backend/dist ./backend/dist
+# Local file storage (FILE_STORAGE=local). Owned by node so a fresh named volume mounted here is writable.
+RUN mkdir -p /data/uploads && chown node:node /data/uploads
 # Never run as root.
 USER node
 WORKDIR /app/backend

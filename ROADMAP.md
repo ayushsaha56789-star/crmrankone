@@ -26,12 +26,15 @@ Built in phases, following the CRM blueprint. ✅ done · 🟡 in progress · �
 - ✅ Dashboard: KPIs, 30-day trend, status/source breakdowns, top leads, recent activity
 - ✅ Companies: CRUD, domain de-duplication, search and filters, lead ↔ company links (names kept in sync), detail page with people, tasks, notes and activity
 - ✅ Tasks: types, priorities, due dates (incl. all-day), assignees, links to leads/companies, email reminders (sent once, retried), My tasks view with overdue/today/upcoming buckets
-- ✅ Notes: sanitised rich text on leads and companies, pinning, author-only edits
-- ⬜ Contacts (several people per company beyond leads)
-- ⬜ Files (S3, signed URLs)
-- ⬜ Global search (⌘K across leads, companies, deals)
-- ⬜ CSV/Excel import (with dry-run preview) and export
-- ⬜ Custom fields, saved views, per-user column layouts
+- ✅ Notes: sanitised rich text on leads, companies and contacts, pinning, author-only edits
+- ✅ Contacts: the people at each company (beyond leads), unique emails, company links, tasks, notes, files and activity
+- ✅ Files on leads, companies and contacts: streamed uploads, content-type sniffing, local or S3 storage, short-lived signed links, image thumbnails and PDF preview, plan storage quota
+- ✅ Global search (⌘K) across leads, companies, contacts, tasks, notes and files, with recent records
+- ✅ CSV import for leads, companies and contacts: column auto-mapping, dry-run preview with per-row issues, skip or update duplicates, company auto-linking
+- ✅ CSV export of any filtered list (formula-safe, audited)
+- ✅ Saved views (private or shared with the team) on leads, companies and contacts
+- ⬜ Excel (.xlsx) import
+- ⬜ Custom fields, per-user column layouts
 
 ## Phase 3 — Deals ⬜
 
@@ -63,4 +66,4 @@ Mobile app (Expo, client generated from OpenAPI), Chrome extension (LinkedIn cap
 
 ## Security backlog
 
-MFA (TOTP/passkeys), SSO, container image scanning in CI (Dependabot is on), per-tenant encryption keys for integrations.
+MFA (TOTP/passkeys), SSO, container image scanning in CI (Dependabot is on), per-tenant encryption keys for integrations, malware scanning of uploads.

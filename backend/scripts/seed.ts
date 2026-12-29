@@ -1,9 +1,14 @@
 /**
- * Seeds a demo workspace with realistic leads, companies, tasks and notes so
- * the UI has something to show.
+ * Seeds a demo workspace with realistic leads, companies, contacts, tasks,
+ * notes, files and saved views so the UI has something to show.
  *   npm run seed            -> demo@rankone.dev / Demo-pass-2026
  * Refuses to run in production.
  */
+import { createHash, randomUUID } from 'node:crypto';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import type { Types } from 'mongoose';
 import { env } from '../src/config/env.js';
 import { connectDatabase, disconnectDatabase } from '../src/db/connect.js';
 import { runAsSystem, runInTenant } from '../src/lib/context.js';
@@ -11,6 +16,9 @@ import { hashPassword } from '../src/lib/password.js';
 import { richTextToPlain, sanitizeRichText } from '../src/lib/richText.js';
 import { Activity } from '../src/modules/activity/activity.model.js';
 import { Company } from '../src/modules/companies/company.model.js';
+import { Contact, type ContactDoc } from '../src/modules/contacts/contact.model.js';
+import { StoredFile } from '../src/modules/files/file.model.js';
+import { storage } from '../src/modules/files/storage/index.js';
 import { Lead } from '../src/modules/leads/lead.model.js';
 import { Note } from '../src/modules/notes/note.model.js';
 import { Organization } from '../src/modules/organizations/organization.model.js';
@@ -18,8 +26,10 @@ import { Role } from '../src/modules/roles/role.model.js';
 import { seedSystemRoles } from '../src/modules/roles/roles.service.js';
 import { Task } from '../src/modules/tasks/task.model.js';
 import { User } from '../src/modules/users/user.model.js';
+import { SavedView } from '../src/modules/views/view.model.js';
 import {
   DEFAULT_LEAD_STATUSES,
+  fileTypeFor,
   LEAD_SOURCES,
   TASK_PRIORITIES,
   TASK_TYPES,
@@ -112,16 +122,74 @@ const titles = [
 ];
 const tags = ['enterprise', 'smb', 'hot', 'eu', 'us', 'apac', 'renewal', 'partner'];
 const pick = <T>(list: readonly T[]) => list[Math.floor(Math.random() * list.length)]!;
+const departments = ['Sales', 'Marketing', 'Engineering', 'Finance', 'Operations', 'Procurement'];
+const contactTitles = [
+  'CFO',
+  'Head of Procurement',
+  'Engineering Manager',
+  'Marketing Director',
+  'Operations Manager',
+  'IT Lead',
+  'Office Manager',
+];
+const asciiEmail = (value: string) =>
+  value
+    .toLowerCase()
+    .normalize('NFKD')
+    .replace(/[^\x20-\x7e]/g, '');
+
+/** A one-page PDF with a title and a few lines (offsets computed, so viewers open it without repair). */
+function demoPdf(title: string, lines: string[]): Buffer {
+  const esc = (t: string) => t.replace(/[\\()]/g, (c) => `\\${c}`);
+  const text = [
+    'BT /F1 20 Tf 56 760 Td',
+    `(${esc(title)}) Tj`,
+    '/F1 12 Tf 0 -32 Td',
+    ...lines.map((line) => `(${esc(line)}) Tj 0 -18 Td`),
+    'ET',
+  ].join('\n');
+  const objects = [
+    '<< /Type /Catalog /Pages 2 0 R >>',
+    '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
+    '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>',
+    `<< /Length ${Buffer.byteLength(text)} >>\nstream\n${text}\nendstream`,
+    '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>',
+  ];
+  let out = '%PDF-1.4\n';
+  const offsets: number[] = [];
+  objects.forEach((body, i) => {
+    offsets.push(Buffer.byteLength(out));
+    out += `${i + 1} 0 obj\n${body}\nendobj\n`;
+  });
+  const xref = Buffer.byteLength(out);
+  out += `xref\n0 ${objects.length + 1}\n0000000000 65535 f \n`;
+  out += offsets.map((o) => `${String(o).padStart(10, '0')} 00000 n \n`).join('');
+  out += `trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`;
+  return Buffer.from(out, 'latin1');
+}
+
+/** A 16x16 PNG, so the files tab has an image thumbnail to show. */
+const DEMO_PNG = Buffer.from(
+  'iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAIAAACQkWg2AAAAFklEQVR42mNITvtIEmIY1TCqYfhqAABsrLoQohLTXQAAAABJRU5ErkJggg==',
+  'base64',
+);
 
 await connectDatabase();
 
 const existing = await runAsSystem(() => User.findOne({ email: EMAIL }).lean());
 if (existing) {
   const orgId = String(existing.orgId);
+  const oldFiles = await runAsSystem(() =>
+    StoredFile.find({ orgId: existing.orgId }).select('storageKey').lean(),
+  );
+  if (oldFiles.length) await storage().delete(oldFiles.map((f) => f.storageKey));
   await runAsSystem(() =>
     Promise.all([
       Lead.deleteMany({ orgId: existing.orgId }),
       Company.deleteMany({ orgId: existing.orgId }),
+      Contact.deleteMany({ orgId: existing.orgId }),
+      StoredFile.deleteMany({ orgId: existing.orgId }),
+      SavedView.deleteMany({ orgId: existing.orgId }),
       Task.deleteMany({ orgId: existing.orgId }),
       Note.deleteMany({ orgId: existing.orgId }),
       Activity.deleteMany({ orgId: existing.orgId }),
@@ -132,6 +200,7 @@ if (existing) {
   );
 }
 
+const seeded = { contacts: 0 };
 const org = await runAsSystem(() =>
   Organization.create({
     name: 'Acme Growth Co',
@@ -241,6 +310,64 @@ await runInTenant(org.id, async () => {
     })),
   );
 
+  // Contacts: two or three people at each company, plus a few independents.
+  const contactRows: Partial<ContactDoc>[] = companyDocs.flatMap((company, ci) =>
+    Array.from({ length: 2 + (ci % 2) }, (_, k) => {
+      const firstName = first[(ci * 3 + k * 7) % first.length]!;
+      const lastName = last[(ci * 5 + k * 3) % last.length]!;
+      const createdAt = new Date(now - ((ci * 3 + k) % 30) * DAY - k * 3_600_000);
+      return {
+        firstName,
+        lastName,
+        email: asciiEmail(`${firstName}.${lastName}@${company.domain}`),
+        phone: `+1 555 02${String(ci * 3 + k).padStart(2, '0')}`,
+        mobile: k === 0 ? `+1 555 03${String(ci).padStart(2, '0')}` : null,
+        jobTitle: contactTitles[(ci + k) % contactTitles.length]!,
+        department: departments[(ci + k * 2) % departments.length]!,
+        linkedinUrl: `https://www.linkedin.com/in/${asciiEmail(`${firstName}-${lastName}`)}`,
+        companyId: company._id,
+        city: company.city,
+        country: company.country,
+        tags: k === 0 ? ['decision-maker'] : [pick(tags)],
+        ownerId: company.ownerId,
+        createdBy: owner._id,
+        lastActivityAt: createdAt,
+        createdAt,
+        updatedAt: createdAt,
+      };
+    }),
+  );
+  contactRows.push(
+    ...['Nadia Volkova', 'Tom Becker', 'Aisha Bello'].map((name, i) => {
+      const [firstName, lastName] = name.split(' ') as [string, string];
+      return {
+        firstName,
+        lastName,
+        email: asciiEmail(`${firstName}.${lastName}@gmail.com`),
+        mobile: `+44 7700 9000${i}`,
+        jobTitle: 'Independent consultant',
+        city: 'London',
+        country: 'UK',
+        tags: ['partner'],
+        ownerId: people[i % people.length]!._id,
+        createdBy: owner._id,
+        lastActivityAt: new Date(now - i * DAY),
+        createdAt: new Date(now - (i + 2) * DAY),
+        updatedAt: new Date(now - (i + 2) * DAY),
+      };
+    }),
+  );
+  const contactDocs = await Contact.insertMany(contactRows);
+  await Activity.insertMany(
+    contactDocs.slice(0, 10).map((contact) => ({
+      type: 'contact.created',
+      entityType: 'contact',
+      entityId: contact._id,
+      entityLabel: `${contact.firstName} ${contact.lastName}`,
+      actorId: owner._id,
+    })),
+  );
+
   // Tasks: a realistic spread of overdue, today, upcoming, undated and done.
   const taskTitles: Record<(typeof TASK_TYPES)[number], string[]> = {
     todo: ['Prepare proposal', 'Update pricing sheet', 'Review contract draft'],
@@ -256,6 +383,8 @@ await runInTenant(org.id, async () => {
     const type = TASK_TYPES[i % TASK_TYPES.length]!;
     const lead = inserted[i % inserted.length]!;
     const onCompany = i % 5 === 0;
+    const onContact = !onCompany && i % 7 === 3;
+    const contact = contactDocs[i % contactDocs.length]!;
     const offset = dueOffsets[i % dueOffsets.length] ?? null;
     const done = i % 6 === 5;
     const allDay = offset !== null && i % 3 === 0;
@@ -267,7 +396,7 @@ await runInTenant(org.id, async () => {
           : new Date(Math.floor((now + offset * DAY + ((i % 8) - 3) * 3_600_000) / 900_000) * 900_000);
     const assignee = people[i % people.length]!;
     return {
-      title: `${pick(taskTitles[type])}${onCompany ? '' : ` with ${lead.firstName}`}`,
+      title: `${pick(taskTitles[type])}${onCompany ? '' : ` with ${onContact ? contact.firstName : lead.firstName}`}`,
       description: i % 4 === 0 ? 'Agree next steps and confirm the decision makers.' : null,
       type,
       priority: TASK_PRIORITIES[i % TASK_PRIORITIES.length]!,
@@ -275,8 +404,8 @@ await runInTenant(org.id, async () => {
       dueAt,
       allDay,
       assigneeId: assignee._id,
-      relatedType: (onCompany ? 'company' : 'lead') as 'company' | 'lead',
-      relatedId: onCompany ? companyDocs[i % companyDocs.length]!._id : lead._id,
+      relatedType: (onCompany ? 'company' : onContact ? 'contact' : 'lead') as 'company' | 'contact' | 'lead',
+      relatedId: onCompany ? companyDocs[i % companyDocs.length]!._id : onContact ? contact._id : lead._id,
       createdBy: owner._id,
       ...(done
         ? { status: 'done' as const, completedAt: new Date(now - (i % 4) * DAY), completedBy: assignee._id }
@@ -296,10 +425,15 @@ await runInTenant(org.id, async () => {
   const notes = Array.from({ length: 30 }, (_, i) => {
     const body = sanitizeRichText(noteBodies[i % noteBodies.length]!);
     const onCompany = i % 4 === 0;
+    const onContact = !onCompany && i % 5 === 2;
     const createdAt = new Date(now - (i % 10) * DAY - i * 3_600_000);
     return {
-      parentType: onCompany ? 'company' : 'lead',
-      parentId: onCompany ? companyDocs[i % companyDocs.length]!._id : inserted[i % inserted.length]!._id,
+      parentType: onCompany ? 'company' : onContact ? 'contact' : 'lead',
+      parentId: onCompany
+        ? companyDocs[i % companyDocs.length]!._id
+        : onContact
+          ? contactDocs[i % contactDocs.length]!._id
+          : inserted[i % inserted.length]!._id,
       body,
       text: richTextToPlain(body),
       pinned: i % 9 === 0,
@@ -309,9 +443,106 @@ await runInTenant(org.id, async () => {
     };
   });
   await Note.insertMany(notes);
+
+  // Files: written through the storage driver, exactly like real uploads.
+  const tmp = await mkdtemp(path.join(os.tmpdir(), 'rankone-seed-'));
+  try {
+    const northwind = companyByName.get('Northwind')!;
+    const lumen = companyByName.get('Lumen Labs')!;
+    const files: {
+      parentType: 'lead' | 'company' | 'contact';
+      parentId: Types.ObjectId;
+      name: string;
+      bytes: Buffer;
+    }[] = [
+      {
+        parentType: 'company',
+        parentId: northwind._id,
+        name: 'Northwind proposal.pdf',
+        bytes: demoPdf('Proposal for Northwind', [
+          'Scope: CRM rollout for 120 sales users across 4 regions.',
+          'Timeline: 6 weeks, with a 2-week pilot in Seattle.',
+          'Pricing: Professional plan, annual billing.',
+        ]),
+      },
+      { parentType: 'company', parentId: northwind._id, name: 'Northwind logo.png', bytes: DEMO_PNG },
+      {
+        parentType: 'company',
+        parentId: lumen._id,
+        name: 'Pricing comparison.csv',
+        bytes: Buffer.from(
+          'Plan,Seats,Monthly\nFree,3,0\nProfessional,25,49\nEnterprise,Unlimited,Contact us\n',
+        ),
+      },
+      {
+        parentType: 'lead',
+        parentId: inserted[1]!._id,
+        name: 'Discovery call notes.txt',
+        bytes: Buffer.from(
+          'Pain points: manual follow-ups, no pipeline view.\nNext step: product demo next week.\n',
+        ),
+      },
+      {
+        parentType: 'contact',
+        parentId: contactDocs[0]!._id,
+        name: 'Signed NDA.pdf',
+        bytes: demoPdf('Mutual NDA', ['Signed by both parties.', 'Valid for 24 months.']),
+      },
+    ];
+    const driver = storage();
+    for (const [i, file] of files.entries()) {
+      const type = fileTypeFor(file.name)!;
+      const source = path.join(tmp, String(i));
+      await writeFile(source, file.bytes);
+      const month = String(new Date().getUTCMonth() + 1).padStart(2, '0');
+      const key = `${org.id}/${new Date().getUTCFullYear()}/${month}/${randomUUID()}`;
+      await driver.put(key, source, { contentType: type.mime, size: file.bytes.length });
+      await StoredFile.create({
+        parentType: file.parentType,
+        parentId: file.parentId,
+        name: file.name,
+        ext: type.ext,
+        mimeType: type.mime,
+        category: type.category,
+        size: file.bytes.length,
+        sha256: createHash('sha256').update(file.bytes).digest('hex'),
+        storageKey: key,
+        storageDriver: driver.name,
+        uploadedBy: people[i % people.length]!._id,
+      });
+    }
+  } finally {
+    await rm(tmp, { recursive: true, force: true });
+  }
+
+  await SavedView.insertMany([
+    {
+      resource: 'leads',
+      name: 'Hot pipeline',
+      query: 'status=engaged%2Cqualified&sortBy=value%3Adesc',
+      shared: true,
+      ownerId: owner._id,
+    },
+    { resource: 'leads', name: 'Unassigned', query: 'ownerId=unassigned', shared: true, ownerId: owner._id },
+    {
+      resource: 'companies',
+      name: 'Enterprise accounts',
+      query: 'size=1001-5000%2C5001%2B',
+      shared: true,
+      ownerId: owner._id,
+    },
+    {
+      resource: 'contacts',
+      name: 'Decision makers',
+      query: 'tag=decision-maker',
+      shared: false,
+      ownerId: owner._id,
+    },
+  ]);
+  seeded.contacts = contactDocs.length;
 });
 
 console.log(
-  `\n  Seeded workspace "Acme Growth Co" (Professional plan): 64 leads, ${companies.length} companies, 42 tasks, 30 notes.\n  Sign in: ${EMAIL} / ${PASSWORD}\n`,
+  `\n  Seeded workspace "Acme Growth Co" (Professional plan): 64 leads, ${companies.length} companies, ${seeded.contacts} contacts, 42 tasks, 30 notes, 5 files, 4 saved views.\n  Sign in: ${EMAIL} / ${PASSWORD}\n`,
 );
 await disconnectDatabase();

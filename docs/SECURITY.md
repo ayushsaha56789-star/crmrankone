@@ -21,33 +21,50 @@ What is in place today, where it lives, and how it's tested. Report vulnerabilit
 
 ## Authorization & tenancy
 
-| Control                                                                                          | Where                                                   | Test                                 |
-| ------------------------------------------------------------------------------------------------ | ------------------------------------------------------- | ------------------------------------ |
-| Tenant isolation enforced in the data layer, fail-closed                                         | `backend/src/db/tenantPlugin.ts`                        | `tenantIsolation.test.ts`            |
-| Permission checks on every route                                                                 | `middleware/auth.ts › requirePermission`                | `rbac.test.ts`                       |
-| Data scope (own/team/org); out-of-scope = 404                                                    | `leads.service.ts › leadScope`                          | `rbac.test.ts`                       |
-| Same data scope for companies and tasks; notes inherit their parent's access                     | `modules/access/scope.ts`, `access/related.ts`          | `companies/tasks/notes.test.ts`      |
-| Tasks/notes/lead links can only point at records the caller can see                              | `access/related.ts › findVisibleRelated`                | `tasks.test.ts`, `companies.test.ts` |
-| No privilege escalation (can't grant permissions you lack; can't edit yourself; owner protected) | `roles.service.ts › assertCanGrant`, `users.service.ts` | `rbac.test.ts`                       |
-| Plan limits and features enforced server-side (402)                                              | `backend/src/lib/plan.ts`                               | `rbac.test.ts`                       |
-| Platform-admin impersonation only via `x-org-id`, audited                                        | `principal.ts`                                          | `tenantIsolation.test.ts`            |
-| Audit log of security and admin events (1-year TTL)                                              | `modules/audit`                                         | `rbac.test.ts`                       |
+| Control                                                                                                       | Where                                                       | Test                                            |
+| ------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------- | ----------------------------------------------- |
+| Tenant isolation enforced in the data layer, fail-closed (queries, aggregates, inserts and streaming cursors) | `backend/src/db/tenantPlugin.ts`                            | `tenantIsolation.test.ts`                       |
+| Permission checks on every route                                                                              | `middleware/auth.ts › requirePermission`                    | `rbac.test.ts`                                  |
+| Data scope (own/team/org); out-of-scope = 404                                                                 | `leads.service.ts › leadScope`                              | `rbac.test.ts`                                  |
+| Same data scope for companies, contacts and tasks; notes and files inherit their parent record's access       | `modules/access/scope.ts`, `access/related.ts`              | `companies/contacts/tasks/notes/files.test.ts`  |
+| Tasks, notes, files and lead/contact company links can only point at records the caller can see               | `access/related.ts › findVisibleRelated`, `linkableCompany` | `tasks.test.ts`, `contacts.test.ts`             |
+| No privilege escalation (can't grant permissions you lack; can't edit yourself; owner protected)              | `roles.service.ts › assertCanGrant`, `users.service.ts`     | `rbac.test.ts`                                  |
+| Plan limits and features enforced server-side (402), including storage quota and import size                  | `backend/src/lib/plan.ts`                                   | `rbac.test.ts`, `files.test.ts`, `data.test.ts` |
+| Platform-admin impersonation only via `x-org-id`, audited                                                     | `principal.ts`                                              | `tenantIsolation.test.ts`                       |
+| Audit log of security and admin events, plus every import and export (who, what, filters) (1-year TTL)        | `modules/audit`                                             | `rbac.test.ts`, `data.test.ts`                  |
 
 ## Input & output
 
-| Control                                                                                                   | Where                                  | Test               |
-| --------------------------------------------------------------------------------------------------------- | -------------------------------------- | ------------------ |
-| Strict Zod schemas: unknown keys rejected, types coerced, lengths capped                                  | `packages/shared/src/schemas`          | all suites         |
-| NoSQL operator / prototype-pollution keys rejected in bodies                                              | `middleware/sanitize.ts`               | `security.test.ts` |
-| `simple` query parser: no nested objects from query strings                                               | `app.ts`                               | `security.test.ts` |
-| Regex input escaped before search                                                                         | `lib/http.ts › escapeRegex`            | `leads.test.ts`    |
-| `$literal` for user values inside aggregation-pipeline updates                                            | `leads.service.ts › bulkLeads`         | `leads.test.ts`    |
-| Only http(s) URLs stored (no `javascript:` links)                                                         | `schemas/common.ts › optionalHttpUrl`  | `leads.test.ts`    |
-| Rich text (notes) sanitised server-side against a shared allow-list, and again in the browser (DOMPurify) | `lib/richText.ts`, `NOTE_ALLOWED_TAGS` | `notes.test.ts`    |
-| Reminder emails HTML-escaped; no header injection via task titles                                         | `tasks/reminders.ts`                   | `tasks.test.ts`    |
-| `<`/`>` refused in names; emails HTML-escaped                                                             | schemas, `auth/emails.ts`              | —                  |
-| Explicit DTO mappers; hashes are `select: false`                                                          | `*.mapper.ts`, models                  | `security.test.ts` |
-| 100 KB body limit; consistent error bodies, no stack traces outside dev                                   | `app.ts`, `middleware/error.ts`        | `security.test.ts` |
+| Control                                                                                                   | Where                                            | Test                            |
+| --------------------------------------------------------------------------------------------------------- | ------------------------------------------------ | ------------------------------- |
+| Strict Zod schemas: unknown keys rejected, types coerced, lengths capped                                  | `packages/shared/src/schemas`                    | all suites                      |
+| NoSQL operator / prototype-pollution keys rejected in bodies                                              | `middleware/sanitize.ts`                         | `security.test.ts`              |
+| `simple` query parser: no nested objects from query strings                                               | `app.ts`                                         | `security.test.ts`              |
+| Regex input escaped before search; global search has a 2 s server time limit                              | `lib/http.ts › escapeRegex`, `search.service.ts` | `leads.test.ts`, `data.test.ts` |
+| `$literal` for user values inside aggregation-pipeline updates                                            | `leads.service.ts › bulkLeads`                   | `leads.test.ts`                 |
+| Only http(s) URLs stored (no `javascript:` links)                                                         | `schemas/common.ts › optionalHttpUrl`            | `leads.test.ts`                 |
+| Rich text (notes) sanitised server-side against a shared allow-list, and again in the browser (DOMPurify) | `lib/richText.ts`, `NOTE_ALLOWED_TAGS`           | `notes.test.ts`                 |
+| Reminder emails HTML-escaped; no header injection via task titles                                         | `tasks/reminders.ts`                             | `tasks.test.ts`                 |
+| `<`/`>` refused in names; emails HTML-escaped                                                             | schemas, `auth/emails.ts`                        | —                               |
+| Explicit DTO mappers; hashes are `select: false`                                                          | `*.mapper.ts`, models                            | `security.test.ts`              |
+| 100 KB body limit (6 MB only on `/v1/imports`); consistent error bodies, no stack traces outside dev      | `app.ts`, `middleware/error.ts`                  | `security.test.ts`              |
+
+## Files, import & export
+
+| Control                                                                                                                                                                                           | Where                                                    | Test                                  |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------- | ------------------------------------- |
+| Uploads streamed to a temp file (never buffered in memory); one file, no extra fields; size cap per file (`FILE_MAX_SIZE_MB`)                                                                     | `files/upload.ts`                                        | `files.test.ts`                       |
+| Access and storage quota checked **before** the body is read; early refusals close the connection                                                                                                 | `files.service.ts › uploadFile`                          | `files.test.ts`                       |
+| Extension allow-list (no SVG, HTML, scripts or macro-enabled Office files) **and** content sniffing: the bytes must match the extension; text types must contain no binary signature or NUL bytes | `packages/shared/src/files.ts`, `files/sniff.ts`         | `files.test.ts`                       |
+| File names cleaned: path parts, control and bidi-override characters stripped, length capped; the extension can't be changed on rename                                                            | `files.service.ts › cleanFileName`, `schemas/files.ts`   | `files.test.ts`                       |
+| Random storage keys (`<org>/<yyyy>/<mm>/<uuid>`); local driver checks path containment and never overwrites                                                                                       | `files/storage/local.ts`                                 | `files.test.ts`                       |
+| Downloads only through short-lived signed links (5 min; thumbnails 15 min): HMAC-derived key, own JWT audience, bound to file + workspace; S3 uses presigned URLs                                 | `files/fileTokens.ts`, `storage/s3.ts`                   | `files.test.ts`                       |
+| File responses: `nosniff`, `CSP default-src 'none'; sandbox`, CORP same-origin, `Content-Disposition` RFC 6266; only images and PDFs ever open inline                                             | `files/content.routes.ts`, `lib/contentDisposition.ts`   | `files.test.ts`                       |
+| Deleting a record deletes its files' bytes, not just the metadata                                                                                                                                 | `access/cascade.ts`, `files.service.ts › deleteFilesFor` | `files.test.ts`, `contacts.test.ts`   |
+| Imports: separate permission, 5,000 rows, unknown columns rejected, every row validated with the same schema as the form; dry run by default                                                      | `data/import.service.ts`, `data/importParse.ts`          | `data.test.ts`, `importParse.test.ts` |
+| Exports: separate permission, caller's data scope applied, 50,000-row cap, 10 per user per hour                                                                                                   | `data/export.service.ts`, `data.routes.ts`               | `data.test.ts`                        |
+| CSV injection: cells starting with `=`, `+`, `-`, `@`, tab or CR are prefixed with `'`                                                                                                            | `data/csv.ts`                                            | `importParse.test.ts`, `data.test.ts` |
+| Saved views store only a query string that passes the list schema; shared views editable only by the owner or `settings:manage`                                                                   | `views/views.service.ts`                                 | `data.test.ts`                        |
 
 ## Transport & platform
 
@@ -58,13 +75,14 @@ What is in place today, where it lives, and how it's tested. Report vulnerabilit
 | Web app served with a strict CSP (`script-src 'self'`, no framing), nosniff, COOP, Permissions-Policy         | `frontend/nginx/security-headers.conf`     |
 | `Cache-Control: no-store` on every API response                                                               | `app.ts`                                   |
 | Config validated at boot; production refuses to start without Redis, encryption key, https and secure cookies | `config/env.ts`                            |
-| Secrets/tokens redacted from logs                                                                             | `config/logger.ts`                         |
+| Secrets/tokens redacted from logs, including signed file-link tokens in URLs                                  | `config/logger.ts`, `app.ts`               |
 | AES-256-GCM helper for third-party API keys at rest                                                           | `lib/crypto.ts`                            |
 | Containers run as non-root with health checks; secrets only via env                                           | `backend/Dockerfile`, `docker-compose.yml` |
 
 ## Known gaps (tracked in the roadmap)
 
 - MFA (TOTP / passkeys) and SSO (Google/Microsoft OIDC).
-- HTML sanitisation for rich-text notes and emails (arrives with Notes/Email, Phase 2/4).
+- HTML sanitisation for outgoing emails (arrives with Email, Phase 4). Notes are already sanitised.
+- Malware scanning of uploads (e.g. ClamAV or S3 + GuardDuty). Uploads are type-checked and never served inline except images and PDFs, but are not virus-scanned yet.
 - Webhook signature verification (Stripe, SES) arrives with those integrations.
 - Container image scanning in CI (Trivy). Dependabot already opens weekly dependency PRs.

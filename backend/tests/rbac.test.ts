@@ -1,6 +1,9 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import { runAsSystem } from '../src/lib/context.js';
+import { SYSTEM_ROLES } from '@rankone/shared';
 import { Organization } from '../src/modules/organizations/organization.model.js';
+import { Role } from '../src/modules/roles/role.model.js';
+import { syncSystemRoles } from '../src/modules/roles/roles.service.js';
 import {
   addMember,
   api,
@@ -210,5 +213,36 @@ describe('invites and plan limits', () => {
 
     const del = await api().delete(`/v1/roles/${created.body.id}`).set(bearer(token));
     expect(del.status).toBe(204);
+  });
+});
+
+describe('system role sync', () => {
+  it('brings built-in roles up to date with new permissions and leaves custom roles alone', async () => {
+    const admin = await registerOrg({ organizationName: 'Old Roles Ltd' });
+    const orgId = admin.me.organization.id;
+    const repId = await roleId(admin, 'sales_rep');
+    // A workspace created before contacts existed.
+    await runAsSystem(async () => {
+      await Role.updateOne({ _id: repId }, { $set: { permissions: ['leads:view'], dataScope: 'org' } });
+      await Role.create({
+        orgId,
+        name: 'Custom',
+        permissions: ['leads:view'],
+        dataScope: 'own',
+        isSystem: false,
+      });
+    });
+
+    expect(await syncSystemRoles()).toBeGreaterThanOrEqual(1);
+    const template = SYSTEM_ROLES.find((r) => r.key === 'sales_rep')!;
+    const [rep, custom] = await runAsSystem(() =>
+      Promise.all([Role.findById(repId).lean(), Role.findOne({ orgId, name: 'Custom' }).lean()]),
+    );
+    expect(rep!.permissions).toEqual(template.permissions);
+    expect(rep!.dataScope).toBe(template.dataScope);
+    expect(custom!.permissions).toEqual(['leads:view']);
+
+    // Nothing left to change on a second run.
+    expect(await syncSystemRoles()).toBe(0);
   });
 });

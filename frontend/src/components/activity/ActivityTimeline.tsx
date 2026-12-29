@@ -4,6 +4,9 @@ import {
   Building2,
   CircleCheckBig,
   CirclePlus,
+  ContactRound,
+  FileUp,
+  FileX,
   NotebookPen,
   Pencil,
   SquarePlus,
@@ -25,6 +28,9 @@ const FIELD_LABELS: Record<string, string> = {
   email: 'email',
   phone: 'phone',
   title: 'title',
+  jobTitle: 'job title',
+  department: 'department',
+  mobile: 'mobile',
   companyName: 'company',
   companyId: 'company',
   domain: 'domain',
@@ -53,6 +59,11 @@ const ICONS: Record<ActivityDTO['type'], ReactNode> = {
   'company.created': <Building2 />,
   'company.updated': <Pencil />,
   'company.deleted': <Trash />,
+  'contact.created': <ContactRound />,
+  'contact.updated': <Pencil />,
+  'contact.deleted': <Trash />,
+  'file.uploaded': <FileUp />,
+  'file.deleted': <FileX />,
   'task.created': <SquarePlus />,
   'task.completed': <CircleCheckBig />,
   'note.added': <NotebookPen />,
@@ -65,14 +76,24 @@ const TONES: Partial<Record<ActivityDTO['type'], string>> = {
   'task.completed': 'text-success',
   'note.added': 'text-primary',
   'company.created': 'text-primary',
+  'contact.created': 'text-primary',
+  'file.uploaded': 'text-primary',
 };
 
-const DELETED_TYPES = new Set<ActivityDTO['type']>(['lead.deleted', 'company.deleted']);
+const DELETED_TYPES = new Set<ActivityDTO['type']>(['lead.deleted', 'company.deleted', 'contact.deleted']);
+
+const THIS_RECORD: Record<ActivityDTO['entityType'], string> = {
+  lead: 'this lead',
+  company: 'this company',
+  contact: 'this contact',
+  member: 'the workspace',
+};
 
 function entityPath(a: ActivityDTO): string | null {
   if (DELETED_TYPES.has(a.type)) return null;
   if (a.entityType === 'lead') return `/leads/${a.entityId}`;
   if (a.entityType === 'company') return `/companies/${a.entityId}`;
+  if (a.entityType === 'contact') return `/contacts/${a.entityId}`;
   return null;
 }
 
@@ -90,7 +111,7 @@ function useDescribe() {
           <span className="font-medium text-fg">{a.entityLabel}</span>
         )
       ) : null;
-    const thisRecord = a.entityType === 'company' ? 'this company' : 'this lead';
+    const thisRecord = THIS_RECORD[a.entityType];
     const on = entity ? <> on {entity}</> : null;
     const detail = a.detail ? <span className="font-medium text-fg">“{a.detail}”</span> : null;
 
@@ -119,7 +140,8 @@ function useDescribe() {
       case 'lead.assigned':
         return <>changed the owner of {entity ?? 'this lead'}</>;
       case 'lead.updated':
-      case 'company.updated': {
+      case 'company.updated':
+      case 'contact.updated': {
         const fields = [...new Set(Object.keys(a.changes ?? {}).map((k) => FIELD_LABELS[k] ?? k))].slice(
           0,
           3,
@@ -135,6 +157,24 @@ function useDescribe() {
         return <>added the company {entity ?? ''}</>;
       case 'company.deleted':
         return <>deleted the company {entity ?? ''}</>;
+      case 'contact.created':
+        return <>added {entity ? <>the contact {entity}</> : 'this contact'}</>;
+      case 'contact.deleted':
+        return <>deleted the contact {entity ?? ''}</>;
+      case 'file.uploaded':
+        return (
+          <>
+            uploaded {detail ?? 'a file'}
+            {entity ? on : showEntity ? null : ` to ${thisRecord}`}
+          </>
+        );
+      case 'file.deleted':
+        return (
+          <>
+            deleted the file {detail ?? ''}
+            {on}
+          </>
+        );
       case 'task.created':
         return (
           <>

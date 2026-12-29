@@ -1,5 +1,5 @@
 import { COMPANY_SIZE_LABELS, type CompanyDTO } from '@rankone/shared';
-import { ArrowDown, ArrowUp, ArrowUpDown, Ellipsis, Pencil, Trash, Users } from 'lucide-react';
+import { ArrowDown, ArrowUp, ArrowUpDown, ContactRound, Ellipsis, Pencil, Trash, Users } from 'lucide-react';
 import { motion } from 'motion/react';
 import { Link, useNavigate } from 'react-router';
 import { Avatar } from '@/components/ui/avatar';
@@ -170,15 +170,28 @@ export function CompanyTable({
                   <td className="px-3 py-2.5 whitespace-nowrap text-fg-muted">
                     {shortSize(company.size) ?? <span className="text-fg-subtle">—</span>}
                   </td>
-                  <td className="px-3 py-2.5 text-right">
-                    <span
-                      className={cn(
-                        'inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs tabular',
-                        company.leadCount > 0 ? 'bg-primary-soft text-primary' : 'text-fg-subtle',
-                      )}
-                    >
-                      <Users className="size-3" />
-                      {formatNumber(company.leadCount)}
+                  <td className="px-3 py-2.5 text-right whitespace-nowrap">
+                    <span className="inline-flex items-center gap-1">
+                      <span
+                        title={`${formatNumber(company.contactCount)} contacts`}
+                        className={cn(
+                          'inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs tabular',
+                          company.contactCount > 0 ? 'bg-primary-soft text-primary' : 'text-fg-subtle',
+                        )}
+                      >
+                        <ContactRound className="size-3" />
+                        {formatNumber(company.contactCount)}
+                      </span>
+                      <span
+                        title={`${formatNumber(company.leadCount)} leads`}
+                        className={cn(
+                          'inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs tabular',
+                          company.leadCount > 0 ? 'bg-surface-2 text-fg-muted' : 'text-fg-subtle',
+                        )}
+                      >
+                        <Users className="size-3" />
+                        {formatNumber(company.leadCount)}
+                      </span>
                     </span>
                   </td>
                   <td className="px-3 py-2.5">

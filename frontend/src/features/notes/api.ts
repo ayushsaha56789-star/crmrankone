@@ -3,6 +3,7 @@ import { useInfiniteQuery, useMutation, useQueryClient, type QueryClient } from 
 import { toast } from 'sonner';
 import { isApiError } from '@/lib/api';
 import { api } from '@/lib/client';
+import { RELATED_QUERY_ROOT } from '@/lib/related';
 
 export const noteKeys = {
   all: ['notes'] as const,
@@ -29,7 +30,7 @@ function toastNoteError(error: unknown) {
 function invalidateNoteViews(qc: QueryClient, parentType: RelatedType, parentId: string) {
   void qc.invalidateQueries({ queryKey: noteKeys.list(parentType, parentId) });
   // A new note shows on the record's timeline and bumps its "last activity".
-  void qc.invalidateQueries({ queryKey: [parentType === 'lead' ? 'leads' : 'companies'] });
+  void qc.invalidateQueries({ queryKey: [RELATED_QUERY_ROOT[parentType]] });
   void qc.invalidateQueries({ queryKey: ['dashboard'] });
 }
 

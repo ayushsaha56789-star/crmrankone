@@ -138,11 +138,11 @@ Scoped like leads (owner or creator in the caller's data scope); out of scope is
 | DELETE | `/companies/:id`          | `companies:manage` | —                                                                          | `204`. Linked leads are unlinked (they keep the name as text); the company's notes and tasks are deleted. |
 | GET    | `/companies/:id/activity` | `companies:view`   | —                                                                          | `ActivityDTO[]`                                                                                           |
 
-People at a company: `GET /leads?companyId=<id>`.
+People at a company: `GET /leads?companyId=<id>` and `GET /contacts?companyId=<id>`. `CompanyDTO.contactCount` counts contacts the caller can see. Deleting a company also unlinks its contacts.
 
 ### Tasks (`/tasks`)
 
-A task is visible when its assignee or creator is in the caller's data scope. `related` (a lead or company) must be visible to the caller.
+A task is visible when its assignee or creator is in the caller's data scope. `related` (a lead, company or contact) must be visible to the caller.
 
 | Method | Path             | Auth           | Body / Query                                                                                                                                                                      | Response                                                                               |
 | ------ | ---------------- | -------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------- |
@@ -157,7 +157,7 @@ A task is visible when its assignee or creator is in the caller's data scope. `r
 
 ### Notes (`/notes`)
 
-Notes live on a lead or a company and inherit its access: reading needs the parent's view permission and scope; writing needs `leads:update` / `companies:manage`. Only the author can edit the body; the author or an org-scoped editor can delete. Notes on records you can't see are `404`.
+Notes live on a lead, company or contact and inherit its access: reading needs the parent's view permission and scope; writing needs `leads:update` / `companies:manage` / `contacts:manage`. Only the author can edit the body; the author or an org-scoped editor can delete. Notes on records you can't see are `404`.
 
 | Method | Path         | Body / Query                                             | Response                                                                 |
 | ------ | ------------ | -------------------------------------------------------- | ------------------------------------------------------------------------ |
@@ -167,6 +167,80 @@ Notes live on a lead or a company and inherit its access: reading needs the pare
 | DELETE | `/notes/:id` | —                                                        | `204`                                                                    |
 
 `body` is HTML from the editor; the server sanitises it against `NOTE_ALLOWED_TAGS` (scripts, event handlers, styles and non-http(s)/mailto links are removed; links get `target="_blank" rel="noopener noreferrer nofollow"`) and stores a plain-text copy in `text`.
+
+### Contacts (`/contacts`)
+
+People you work with at a company who aren't leads you're selling to (a CFO, an assistant, a technical evaluator). Scoped like companies (owner or creator in the caller's data scope); out of scope is `404`. Tasks, notes and files attach to contacts with `type`/`parentType` `contact`.
+
+| Method | Path                     | Auth              | Body / Query                                                                                               | Response                                                                                                                      |
+| ------ | ------------------------ | ----------------- | ---------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| GET    | `/contacts`              | `contacts:view`   | `ContactListQuery`: `page, limit, sortBy, q, companyId (ids or 'none'), ownerId (id or 'unassigned'), tag` | `Paginated<ContactDTO>`                                                                                                       |
+| GET    | `/contacts/tags`         | `contacts:view`   | —                                                                                                          | `string[]` (tags in use)                                                                                                      |
+| POST   | `/contacts`              | `contacts:manage` | `ContactCreateInput`                                                                                       | `201 ContactDTO`. `409` (`details.field = 'email'`) when the email exists. `400` on `companyId` if the company isn't visible. |
+| GET    | `/contacts/:id`          | `contacts:view`   | —                                                                                                          | `ContactDTO`                                                                                                                  |
+| PATCH  | `/contacts/:id`          | `contacts:manage` | `ContactUpdateInput`                                                                                       | `ContactDTO`                                                                                                                  |
+| DELETE | `/contacts/:id`          | `contacts:manage` | —                                                                                                          | `204`. Deletes the contact's tasks, notes and files.                                                                          |
+| GET    | `/contacts/:id/activity` | `contacts:view`   | —                                                                                                          | `ActivityDTO[]`                                                                                                               |
+
+### Files (`/files`)
+
+Files live on a lead, company or contact and inherit its access like notes: listing and downloading need the parent's view permission and scope; uploading needs the parent's edit permission (`leads:update` / `companies:manage` / `contacts:manage`); renaming and deleting are for the uploader, or an org-scoped editor.
+
+| Method | Path                    | Auth       | Body / Query                                                                             | Response                                                                                |
+| ------ | ----------------------- | ---------- | ---------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------- |
+| GET    | `/files`                | ✓          | `parentType, parentId, page, limit (default 50)`                                         | `Paginated<FileDTO>` newest first. Images carry a signed `thumbnailUrl` (valid 15 min). |
+| GET    | `/files/usage`          | ✓          | —                                                                                        | `StorageUsage` (`usedBytes`, `limitBytes`, `maxFileBytes`, `fileCount`)                 |
+| POST   | `/files`                | ✓          | Query `parentType, parentId`. Body `multipart/form-data` with **one** part named `file`. | `201 FileDTO`. See upload errors below.                                                 |
+| GET    | `/files/:id/url`        | ✓          | `disposition = attachment (default) \| inline` (inline: images and PDFs only)            | `FileUrlResponse` `{ url, expiresAt }` (valid 5 min)                                    |
+| PATCH  | `/files/:id`            | ✓          | `FileUpdateInput` `{ name }`: the new name **without** extension                         | `FileDTO` (the extension never changes)                                                 |
+| DELETE | `/files/:id`            | ✓          | —                                                                                        | `204` (the stored bytes are removed too)                                                |
+| GET    | `/files/content/:token` | — (signed) | Served by the local storage driver only                                                  | The bytes, with `Content-Disposition`, `nosniff` and a sandboxing CSP                   |
+
+**Uploads.** One file per request; send several requests for several files (the web app runs 3 at a time and shows progress with `XMLHttpRequest`). The parent is in the query string so access, the plan's storage quota and the declared `Content-Length` are checked **before** the body is read. Errors: `404` parent not visible · `403` no edit permission · `413 PAYLOAD_TOO_LARGE` over `maxFileBytes` · `415 UNSUPPORTED_FILE_TYPE` extension not in `FILE_TYPES`, or the bytes don't match the extension (a `.png` that is really HTML) · `402 SUBSCRIPTION_LIMIT_REACHED` storage quota (`details.resource = 'maxStorageMb'`) · `429` more than 60 uploads per 15 minutes.
+
+**Downloads.** Ask for a signed URL, then navigate to it (`attachment` downloads without leaving the page), open it in a new tab (`inline` PDFs) or use it as an `<img src>`. With S3 the URL is a presigned S3 link; with local storage it is `/v1/files/content/<token>`. Signed URLs are bearer links: anyone holding one can fetch the file until it expires, so they are short-lived and never logged.
+
+### Search (`/search`)
+
+| Method | Path      | Auth | Query                                                                                                               | Response                                                                                  |
+| ------ | --------- | ---- | ------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------- |
+| GET    | `/search` | ✓    | `q` (2–100 chars), `types` (`lead,company,contact,task,note,file`; default all), `limit` per type (1–10, default 5) | `SearchResponse` `{ query, groups: [{ type, hits: SearchHit[] }] }`, only types with hits |
+
+Every word of `q` must match. Each type is searched only when the caller holds its view permission, and only within their data scope; notes and files only when their parent record is visible. Hits for tasks, notes and files carry `parent` (open that record: `?tab=notes` / `?tab=files`).
+
+### Saved views (`/views`)
+
+Named filter sets for the lead, company and contact lists, shown as tabs. A view stores the list's URL query string; the API checks it against the list's filter schema. Private views belong to their owner; **shared** views appear for everyone in the workspace (each person still sees only the records their scope allows).
+
+| Method | Path         | Auth                                         | Body / Query                                               | Response                                                               |
+| ------ | ------------ | -------------------------------------------- | ---------------------------------------------------------- | ---------------------------------------------------------------------- |
+| GET    | `/views`     | ✓ (+ the list's view permission)             | `resource = leads \| companies \| contacts`                | `SavedViewDTO[]`: the caller's views, then shared ones                 |
+| POST   | `/views`     | ✓ (+ view permission)                        | `SavedViewCreateInput` `{ resource, name, query, shared }` | `201 SavedViewDTO`. `400` invalid filters. `409` at 25 views per list. |
+| PATCH  | `/views/:id` | owner, or `settings:manage` for shared views | `SavedViewUpdateInput`                                     | `SavedViewDTO`                                                         |
+| DELETE | `/views/:id` | owner, or `settings:manage` for shared views | —                                                          | `204`                                                                  |
+
+### Import (`/imports`)
+
+The web app reads the CSV, lets the user map columns to fields (`IMPORT_FIELDS`, auto-guessed with `guessImportField`), then posts mapped rows. **Always send a dry run first** (`dryRun: true`, the default): it validates every row and reports what would happen without writing anything. Then send the same body with `dryRun: false`.
+
+| Method | Path                 | Auth                                                                                  | Body                 | Response       |
+| ------ | -------------------- | ------------------------------------------------------------------------------------- | -------------------- | -------------- |
+| POST   | `/imports/:resource` | `leads:import` / `companies:import` / `contacts:import` (+ plan feature `dataImport`) | `ImportRequestInput` | `ImportResult` |
+
+- `rows`: up to 5,000 objects of raw strings keyed by field (`{ "fullName": "Ada Lovelace", "email": "ada@x.io", "tags": "vip; london" }`). Unknown keys are `400`. Body limit for this route: 6 MB.
+- Parsing: empty cells are ignored; `fullName` is split when `firstName` is empty; tags split on `,` `;` `|`; numbers accept `$12,500`; lead `status` and `source` accept a key or a label (case-insensitive); company `size` accepts a range (`11-50`) or a head count (`35`); `companyName` (leads, contacts) links to an existing visible company with the same name.
+- Duplicates are matched by email (leads, contacts) or by domain, then exact name (companies), both against existing records and earlier rows of the same file. `duplicates: 'skip'` (default) leaves existing records alone; `'update'` fills in the mapped fields on records the caller can edit.
+- `ownerId` sets the owner of created records (default: the importer); `tags` are added to every imported record.
+- `issues` lists per-row problems (row numbers are 1-based data rows). The lead plan limit is checked for the whole import: a dry run reports it in `warnings`, a real run answers `402`.
+- Each real import writes one `data.imported` audit entry with the counts.
+
+### Export (`/exports`)
+
+| Method | Path                 | Auth                                                    | Query                                               | Response                                                       |
+| ------ | -------------------- | ------------------------------------------------------- | --------------------------------------------------- | -------------------------------------------------------------- |
+| GET    | `/exports/:resource` | `leads:export` / `companies:export` / `contacts:export` | The list's filters and `sortBy` (no `page`/`limit`) | `text/csv` attachment (`leads-2026-12-29.csv`), UTF-8 with BOM |
+
+At most 50,000 rows, within the caller's data scope. Cells that start with `=`, `+`, `-`, `@`, tab or carriage return are prefixed with `'` so spreadsheets don't run them as formulas (CSV injection). 10 exports per user per hour; each export writes a `data.exported` audit entry. The web app downloads it with `fetch` (bearer token) and saves the blob.
 
 ### Dashboard (`/dashboard`)
 

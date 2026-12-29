@@ -11,7 +11,7 @@ import { QuickAddTask } from './QuickAddTask';
 import { AnimatedTaskList, TaskListSkeleton } from './TaskSection';
 import { useTaskDialog } from './task-dialog-store';
 
-/** Tasks attached to one lead or company, with quick add. Used on record detail pages. */
+/** Tasks attached to one lead, company or contact, with quick add. Used on record detail pages. */
 export function TasksPanel({ related }: { related: RelatedRef }) {
   const canManage = usePermission('tasks:manage');
   const openCreate = useTaskDialog((s) => s.openCreate);

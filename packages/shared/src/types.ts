@@ -1,4 +1,6 @@
 import type { CompanySize } from './companies.js';
+import type { DataResource, SearchType } from './data.js';
+import type { FileCategory } from './files.js';
 import type { LeadSource, LeadStatusDef } from './leads.js';
 import type { DataScope, Permission } from './permissions.js';
 import type { Plan, PlanLimits } from './plans.js';
@@ -23,6 +25,7 @@ export const ERROR_CODES = [
   'SUBSCRIPTION_LIMIT_REACHED',
   'FEATURE_NOT_IN_PLAN',
   'PAYLOAD_TOO_LARGE',
+  'UNSUPPORTED_FILE_TYPE',
   'SERVICE_UNAVAILABLE',
   'INTERNAL',
 ] as const;
@@ -216,13 +219,18 @@ export type ActivityType =
   | 'company.created'
   | 'company.updated'
   | 'company.deleted'
+  | 'contact.created'
+  | 'contact.updated'
+  | 'contact.deleted'
+  | 'file.uploaded'
+  | 'file.deleted'
   | 'task.created'
   | 'task.completed'
   | 'note.added'
   | 'member.invited'
   | 'member.joined';
 
-export type ActivityEntityType = 'lead' | 'company' | 'member';
+export type ActivityEntityType = 'lead' | 'company' | 'contact' | 'member';
 
 export interface ActivityDTO {
   id: string;
@@ -232,7 +240,7 @@ export interface ActivityDTO {
   entityLabel: string | null;
   actor: UserRef | null;
   changes: Record<string, { from: unknown; to: unknown }> | null;
-  /** Short context for task/note entries: the task title or the start of the note. */
+  /** Short context for task/note/file entries: the task title, the start of the note or the file name. */
   detail: string | null;
   createdAt: string;
 }
@@ -271,18 +279,43 @@ export interface CompanyDTO {
   owner: UserRef | null;
   /** Leads linked to this company that the caller can see. */
   leadCount: number;
+  /** Contacts at this company that the caller can see. */
+  contactCount: number;
   lastActivityAt: string | null;
   createdBy: UserRef | null;
   createdAt: string;
   updatedAt: string;
 }
 
-/** A lead or company a task or note belongs to. */
+/** A lead, company or contact a task, note or file belongs to. */
 export interface RelatedRef {
   type: RelatedType;
   id: string;
-  /** Lead full name or company name ("Deleted record" if it no longer exists). */
+  /** Person's full name or company name ("Deleted record" if it no longer exists). */
   label: string;
+}
+
+export interface ContactDTO {
+  id: string;
+  firstName: string;
+  lastName: string | null;
+  fullName: string;
+  email: string | null;
+  phone: string | null;
+  mobile: string | null;
+  jobTitle: string | null;
+  department: string | null;
+  linkedinUrl: string | null;
+  company: CompanyRef | null;
+  city: string | null;
+  country: string | null;
+  description: string | null;
+  tags: string[];
+  owner: UserRef | null;
+  lastActivityAt: string | null;
+  createdBy: UserRef | null;
+  createdAt: string;
+  updatedAt: string;
 }
 
 export interface TaskDTO {
@@ -331,6 +364,97 @@ export interface NoteDTO {
   canEdit: boolean;
   /** Whether the caller may delete it (the author, or an org-wide editor). */
   canDelete: boolean;
+}
+
+export interface FileDTO {
+  id: string;
+  /** Display name including the extension ("Proposal v2.pdf"). */
+  name: string;
+  ext: string;
+  /** The type detected from the file's bytes, not the browser's guess. */
+  mimeType: string;
+  size: number;
+  category: FileCategory;
+  /** Images and PDFs can be shown inline; everything else downloads. */
+  previewable: boolean;
+  parentType: RelatedType;
+  parentId: string;
+  uploadedBy: UserRef | null;
+  createdAt: string;
+  updatedAt: string;
+  /** Short-lived signed URL for a thumbnail (images only), otherwise null. */
+  thumbnailUrl: string | null;
+  canRename: boolean;
+  canDelete: boolean;
+}
+
+/** A short-lived signed link to a file's bytes. Open it, put it in an <img>, or let it download. */
+export interface FileUrlResponse {
+  url: string;
+  expiresAt: string;
+}
+
+export interface StorageUsage {
+  usedBytes: number;
+  /** Null when the plan has no storage limit. */
+  limitBytes: number | null;
+  /** Largest single upload the API accepts. */
+  maxFileBytes: number;
+  fileCount: number;
+}
+
+export interface SearchHit {
+  type: SearchType;
+  id: string;
+  title: string;
+  /** Second line: email, job title, company, due date or an excerpt. */
+  subtitle: string | null;
+  /** For tasks, notes and files: the record they belong to (open that to show the hit). */
+  parent: RelatedRef | null;
+  /** Company domain, for the logo. */
+  domain: string | null;
+}
+
+export interface SearchResponse {
+  query: string;
+  /** Only types with hits, in SEARCH_TYPES order. */
+  groups: { type: SearchType; hits: SearchHit[] }[];
+}
+
+export interface SavedViewDTO {
+  id: string;
+  resource: DataResource;
+  name: string;
+  /** URL query string of the list ("status=new&sortBy=value:desc"). */
+  query: string;
+  shared: boolean;
+  owner: UserRef | null;
+  /** The owner, or a workspace admin for shared views. */
+  canEdit: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface ImportRowIssue {
+  /** 1-based position in the submitted rows (the first data row of the CSV is 1). */
+  row: number;
+  /** The field at fault, or null for a whole-row problem. */
+  field: string | null;
+  message: string;
+}
+
+export interface ImportResult {
+  dryRun: boolean;
+  total: number;
+  /** On a dry run: what would happen. */
+  created: number;
+  updated: number;
+  skipped: number;
+  failed: number;
+  /** Problems with individual rows (at most 200). Rows with an issue are skipped or failed. */
+  issues: ImportRowIssue[];
+  /** Whole-import notes, e.g. a plan limit that would be exceeded. */
+  warnings: string[];
 }
 
 export interface DashboardSummary {

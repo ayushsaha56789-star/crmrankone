@@ -55,6 +55,11 @@ services:
       SMTP_PORT: 1025
       JWT_ACCESS_SECRET: ${JWT_ACCESS_SECRET:?Set JWT_ACCESS_SECRET in .env}
       ENCRYPTION_KEY: ${ENCRYPTION_KEY:?Set ENCRYPTION_KEY in .env}
+      # Uploaded files. For S3 instead: FILE_STORAGE=s3, S3_BUCKET, S3_REGION (see backend/.env.example)
+      # and FILES_ORIGIN on the web service.
+      FILE_STORAGE: local
+      FILE_STORAGE_DIR: /data/uploads
+    volumes: ['uploads:/data/uploads']
     expose: ['4000']
 
   web:
@@ -66,3 +71,4 @@ services:
 volumes:
   mongo-data:
   redis-data:
+  uploads:

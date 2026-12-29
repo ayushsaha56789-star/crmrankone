@@ -7,9 +7,11 @@ import { Card } from '@/components/ui/card';
 import { EmptyState } from '@/components/ui/empty-state';
 import { Input } from '@/components/ui/input';
 import { PageHeader } from '@/components/ui/page-header';
+import { DataMenu, ImportButton } from '@/features/data-transfer/DataMenu';
 import { MultiFilter, type FilterOption } from '@/features/leads/LeadFilters';
 import { Pagination } from '@/features/leads/LeadTable';
 import { useOwnerOptions } from '@/features/settings/api';
+import { SavedViewsBar } from '@/features/views/SavedViewsBar';
 import { useDebounce } from '@/hooks/useDebounce';
 import { usePermission } from '@/hooks/usePermission';
 import { useAuth } from '@/lib/auth-store';
@@ -153,13 +155,18 @@ export function CompaniesPage() {
         }
         description="The accounts you sell into, with everyone you know there."
         actions={
-          canManage && (
-            <Button leftIcon={<Plus className="size-4" />} onClick={() => openCreate()}>
-              New company
-            </Button>
-          )
+          <>
+            <DataMenu resource="companies" filters={listQuery} total={list.data?.totalResults} />
+            {canManage && (
+              <Button leftIcon={<Plus className="size-4" />} onClick={() => openCreate()}>
+                New company
+              </Button>
+            )}
+          </>
         }
       />
+
+      <SavedViewsBar resource="companies" />
 
       <div className="mb-4">
         <CompanyFilterBar filters={filters} update={update} clear={clear} activeCount={activeCount} />
@@ -195,11 +202,14 @@ export function CompaniesPage() {
               title="No companies yet"
               description="Group leads by the company they work at, and keep tasks and notes on the account."
               action={
-                canManage && (
-                  <Button leftIcon={<Plus className="size-4" />} onClick={() => openCreate()}>
-                    Add your first company
-                  </Button>
-                )
+                <div className="flex flex-wrap items-center justify-center gap-2">
+                  {canManage && (
+                    <Button leftIcon={<Plus className="size-4" />} onClick={() => openCreate()}>
+                      Add your first company
+                    </Button>
+                  )}
+                  <ImportButton resource="companies" />
+                </div>
               }
             />
           )

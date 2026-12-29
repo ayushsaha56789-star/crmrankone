@@ -2,6 +2,7 @@ import type { ActivityDTO, CompanyDTO, Paginated } from '@rankone/shared';
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { QueryValue } from '@/lib/api';
 import { api } from '@/lib/client';
+import { forgetRecent } from '@/lib/recent-store';
 
 export type CompanyQuery = Record<string, QueryValue>;
 
@@ -108,6 +109,7 @@ export function useDeleteCompany() {
     mutationFn: (id: string) => api.del(`/companies/${id}`),
     onSuccess: (_data, id) => {
       qc.removeQueries({ queryKey: companyKeys.detail(id) });
+      forgetRecent('company', id);
       void qc.invalidateQueries({ queryKey: ['tasks'] });
       invalidate();
     },

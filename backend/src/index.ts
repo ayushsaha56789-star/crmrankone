@@ -4,6 +4,7 @@ import { logger } from './config/logger.js';
 import { createApp } from './app.js';
 import { connectDatabase, disconnectDatabase } from './db/connect.js';
 import { cache, initCache } from './lib/cache.js';
+import { syncSystemRoles } from './modules/roles/roles.service.js';
 import { startReminderScheduler } from './modules/tasks/reminders.js';
 
 let server: Server | undefined;
@@ -13,11 +14,14 @@ let shuttingDown = false;
 async function start() {
   await connectDatabase();
   await initCache(env.REDIS_URL);
+  const synced = await syncSystemRoles();
+  if (synced) logger.info({ roles: synced }, 'Updated built-in roles to the current permission set');
   server = createApp().listen(env.PORT, () => {
     logger.info(`RankOne API listening on http://localhost:${env.PORT} (${env.NODE_ENV})`);
   });
   server.headersTimeout = 65_000;
-  server.requestTimeout = 30_000;
+  // Long enough for a 25 MB upload on a slow connection; headersTimeout still stops slow-header attacks.
+  server.requestTimeout = 300_000;
   stopReminders = startReminderScheduler();
 }
 

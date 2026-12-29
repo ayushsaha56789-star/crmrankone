@@ -51,6 +51,7 @@ const STATUS_FALLBACK: Record<number, ErrorCode> = {
   404: 'NOT_FOUND',
   409: 'CONFLICT',
   413: 'PAYLOAD_TOO_LARGE',
+  415: 'UNSUPPORTED_FILE_TYPE',
   423: 'ACCOUNT_LOCKED',
   429: 'RATE_LIMITED',
   503: 'SERVICE_UNAVAILABLE',
@@ -103,6 +104,35 @@ export interface RequestOptions {
   signal?: AbortSignal;
 }
 
+export interface UploadOptions {
+  query?: Record<string, QueryValue>;
+  /** Called with 0..1 as the body is sent. */
+  onProgress?: (fraction: number) => void;
+  signal?: AbortSignal;
+}
+
+export interface DownloadResult {
+  blob: Blob;
+  /** From Content-Disposition, or null when the server didn't name it. */
+  filename: string | null;
+}
+
+/** Reads the file name from a Content-Disposition header (RFC 6266 / 5987). */
+export function filenameFromDisposition(header: string | null): string | null {
+  if (!header) return null;
+  const star = /filename\*\s*=\s*(?:UTF-8|utf-8)''([^;]+)/.exec(header);
+  if (star?.[1]) {
+    try {
+      return decodeURIComponent(star[1].trim());
+    } catch {
+      // Fall through to the plain parameter.
+    }
+  }
+  const plain = /filename\s*=\s*"([^"]*)"|filename\s*=\s*([^;]+)/.exec(header);
+  const name = (plain?.[1] ?? plain?.[2])?.trim();
+  return name ? name : null;
+}
+
 /** Where the client reads and writes session state. The app wires this to the zustand auth store. */
 export interface SessionPort {
   getAccessToken(): string | null;
@@ -124,6 +154,8 @@ export interface ApiClientOptions {
   raceRetryDelayMs?: number;
   /** Serialise refreshes across tabs with the Web Locks API when available. */
   useWebLocks?: boolean;
+  /** Test hook for uploads (fetch can't report upload progress, XMLHttpRequest can). */
+  xhrFactory?: () => XMLHttpRequest;
 }
 
 /** Endpoints authenticated by the httpOnly refresh cookie; these need the CSRF header. */
@@ -154,6 +186,7 @@ export function createApiClient(options: ApiClientOptions) {
   } = options;
   const fetchImpl =
     options.fetchImpl ?? ((input: RequestInfo | URL, init?: RequestInit) => fetch(input, init));
+  const xhrFactory = options.xhrFactory ?? (() => new XMLHttpRequest());
 
   /** The one in-flight refresh. Every caller that needs a fresh token awaits this same promise. */
   let refreshInFlight: Promise<string> | null = null;
@@ -242,17 +275,23 @@ export function createApiClient(options: ApiClientOptions) {
     return (text ? JSON.parse(text) : undefined) as T;
   }
 
-  async function request<T>(path: string, opts: RequestOptions = {}): Promise<T> {
-    const auth = opts.auth ?? true;
+  /**
+   * Sends with the bearer token; on 401 TOKEN_EXPIRED refreshes once and replays.
+   * Resolves with the successful Response, throws ApiError otherwise.
+   */
+  async function authed(
+    auth: boolean,
+    sendWith: (token: string | null) => Promise<Response>,
+  ): Promise<Response> {
     let token = auth ? await validToken() : null;
-    let res = await send(path, opts, token);
+    let res = await sendWith(token);
 
     if (auth && res.status === 401) {
       const error = await toApiError(res);
       // Expired (or unreadable) access token: refresh once, then replay the original request.
       if (error.code === 'TOKEN_EXPIRED' || error.code === 'UNAUTHORIZED') {
         token = await refreshOrSignOut();
-        res = await send(path, opts, token);
+        res = await sendWith(token);
         if (res.status === 401) {
           const retryError = await toApiError(res);
           session.onAuthFailure();
@@ -266,12 +305,83 @@ export function createApiClient(options: ApiClientOptions) {
     }
 
     if (!res.ok) throw await toApiError(res);
+    return res;
+  }
+
+  async function request<T>(path: string, opts: RequestOptions = {}): Promise<T> {
+    const res = await authed(opts.auth ?? true, (token) => send(path, opts, token));
     return parse<T>(res);
+  }
+
+  /** One multipart POST over XMLHttpRequest, adapted to a fetch Response. */
+  function sendUpload(path: string, form: FormData, opts: UploadOptions, token: string | null) {
+    return new Promise<Response>((resolve, reject) => {
+      const xhr = xhrFactory();
+      xhr.open('POST', `${baseUrl}${path}${buildQuery(opts.query)}`);
+      xhr.setRequestHeader('Accept', 'application/json');
+      if (token) xhr.setRequestHeader('Authorization', `Bearer ${token}`);
+      const orgOverride = session.getOrgOverride();
+      if (orgOverride && token) xhr.setRequestHeader(ORG_OVERRIDE_HEADER, orgOverride);
+
+      const onAbort = () => xhr.abort();
+      opts.signal?.addEventListener('abort', onAbort, { once: true });
+      const cleanup = () => opts.signal?.removeEventListener('abort', onAbort);
+
+      xhr.upload.onprogress = (event) => {
+        if (event.lengthComputable && event.total > 0) opts.onProgress?.(event.loaded / event.total);
+      };
+      xhr.onload = () => {
+        cleanup();
+        const headers = new Headers();
+        const contentType = xhr.getResponseHeader('content-type');
+        const requestId = xhr.getResponseHeader('x-request-id');
+        if (contentType) headers.set('content-type', contentType);
+        if (requestId) headers.set('x-request-id', requestId);
+        const status = xhr.status;
+        resolve(
+          new Response(status === 204 || status === 304 ? null : xhr.responseText, { status, headers }),
+        );
+      };
+      xhr.onerror = () => {
+        cleanup();
+        reject(networkError());
+      };
+      xhr.onabort = () => {
+        cleanup();
+        reject(new DOMException('Upload cancelled', 'AbortError'));
+      };
+      xhr.send(form);
+    });
+  }
+
+  /** Multipart upload with progress. Refreshes an expired token and retries once, like request(). */
+  async function upload<T>(path: string, form: FormData, opts: UploadOptions = {}): Promise<T> {
+    if (opts.signal?.aborted) throw new DOMException('Upload cancelled', 'AbortError');
+    const res = await authed(true, (token) => {
+      opts.onProgress?.(0);
+      return sendUpload(path, form, opts, token);
+    });
+    return parse<T>(res);
+  }
+
+  /** GET a file (CSV export, …) with the bearer token. Save it with saveBlob(). */
+  async function download(
+    path: string,
+    query?: RequestOptions['query'],
+    opts: Omit<RequestOptions, 'query' | 'method' | 'body'> = {},
+  ): Promise<DownloadResult> {
+    const res = await authed(opts.auth ?? true, (token) => send(path, { ...opts, query }, token));
+    return {
+      blob: await res.blob(),
+      filename: filenameFromDisposition(res.headers.get('content-disposition')),
+    };
   }
 
   return {
     request,
     refresh,
+    upload,
+    download,
     get: <T>(
       path: string,
       query?: RequestOptions['query'],

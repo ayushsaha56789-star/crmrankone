@@ -5,17 +5,20 @@ import {
   Building2,
   ChevronDown,
   Clock,
+  ContactRound,
   Factory,
   Globe,
   Link as LinkIcon,
   MapPin,
   NotebookPen,
+  Paperclip,
   Pencil,
   Phone,
   Plus,
   SquareCheckBig,
   Trash,
   UserRound,
+  UserRoundPlus,
   Users,
 } from 'lucide-react';
 import { motion } from 'motion/react';
@@ -41,6 +44,9 @@ import {
 } from '@/components/ui/menu';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Tabs, type TabItem } from '@/components/ui/tabs';
+import { useContacts } from '@/features/contacts/api';
+import { useContactDrawer } from '@/features/contacts/contact-drawer-store';
+import { FilesPanel } from '@/features/files/FilesPanel';
 import { useLeads } from '@/features/leads/api';
 import { useCurrency, useLeadStatuses } from '@/features/leads/hooks';
 import { useLeadDrawer } from '@/features/leads/lead-drawer-store';
@@ -49,14 +55,15 @@ import { useOwnerOptions } from '@/features/settings/api';
 import { TasksPanel } from '@/features/tasks/TasksPanel';
 import { usePermission } from '@/hooks/usePermission';
 import { isApiError } from '@/lib/api';
+import { recentCompany, useForgetIfMissing, useTrackRecent } from '@/lib/recent-store';
 import { formatCurrency, formatDate, formatDateTime, formatRelative } from '@/lib/utils';
 import { useCompany, useCompanyActivity, useUpdateCompany } from './api';
 import { useCompanyDrawer } from './company-drawer-store';
 import { CompanyLogo } from './CompanyLogo';
 import { DeleteCompanyDialog } from './DeleteCompanyDialog';
 
-type Tab = 'overview' | 'people' | 'tasks' | 'notes' | 'activity';
-const TABS: Tab[] = ['overview', 'people', 'tasks', 'notes', 'activity'];
+type Tab = 'overview' | 'people' | 'tasks' | 'notes' | 'files' | 'activity';
+const TABS: Tab[] = ['overview', 'people', 'tasks', 'notes', 'files', 'activity'];
 
 function Header({ company }: { company: CompanyDTO }) {
   const owners = useOwnerOptions();
@@ -157,9 +164,15 @@ function Header({ company }: { company: CompanyDTO }) {
               {company.annualRevenue !== null ? formatCurrency(company.annualRevenue, currency, true) : '—'}
             </span>
           </div>
-          <div className="sm:text-right">
-            <span className="block text-xs text-fg-subtle">People</span>
-            <span className="font-mono text-lg font-semibold tabular">{company.leadCount}</span>
+          <div className="flex gap-5 sm:text-right">
+            <div>
+              <span className="block text-xs text-fg-subtle">Contacts</span>
+              <span className="font-mono text-lg font-semibold tabular">{company.contactCount}</span>
+            </div>
+            <div>
+              <span className="block text-xs text-fg-subtle">Leads</span>
+              <span className="font-mono text-lg font-semibold tabular">{company.leadCount}</span>
+            </div>
           </div>
         </div>
       </div>
@@ -167,7 +180,105 @@ function Header({ company }: { company: CompanyDTO }) {
   );
 }
 
-function PeopleTab({ company }: { company: CompanyDTO }) {
+const rowVariants = { hidden: { opacity: 0, x: -6 }, show: { opacity: 1, x: 0 } };
+
+function ListSkeleton() {
+  return (
+    <div className="space-y-2">
+      {[0, 1, 2].map((i) => (
+        <Skeleton key={i} className="h-12 rounded-lg" />
+      ))}
+    </div>
+  );
+}
+
+function ContactsSection({ company }: { company: CompanyDTO }) {
+  const contacts = useContacts({ companyId: [company.id], limit: 100, sortBy: 'firstName:asc' });
+  const canManage = usePermission('contacts:manage');
+  const openCreate = useContactDrawer((s) => s.openCreate);
+  const add = () => openCreate({ company: { id: company.id, name: company.name, domain: company.domain } });
+  const total = contacts.data?.totalResults ?? 0;
+  const shown = contacts.data?.results.length ?? 0;
+
+  return (
+    <Card>
+      <CardHeader>
+        <div>
+          <CardTitle>Contacts</CardTitle>
+          <p className="mt-0.5 text-xs text-fg-subtle">The people you work with at {company.name}</p>
+        </div>
+        {canManage && (
+          <Button
+            size="sm"
+            variant="secondary"
+            leftIcon={<UserRoundPlus className="size-3.5" />}
+            onClick={add}
+          >
+            Add contact
+          </Button>
+        )}
+      </CardHeader>
+      <CardContent className="pt-3">
+        {contacts.isLoading ? (
+          <ListSkeleton />
+        ) : !contacts.data?.results.length ? (
+          <EmptyState
+            className="py-8"
+            icon={<ContactRound />}
+            title="No contacts yet"
+            description={
+              canManage
+                ? 'Add the people you talk to here, so their details, tasks and files live in one place.'
+                : 'Contacts linked to this company will show up here.'
+            }
+          />
+        ) : (
+          <>
+            <motion.ul
+              variants={staggerContainer}
+              initial="hidden"
+              animate="show"
+              className="-mx-2 space-y-0.5"
+            >
+              {contacts.data.results.map((c) => (
+                <motion.li key={c.id} variants={rowVariants}>
+                  <Link
+                    to={`/contacts/${c.id}`}
+                    className="flex items-center gap-3 rounded-lg px-2 py-2 transition-colors hover:bg-surface-2"
+                  >
+                    <Avatar name={c.fullName} />
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate text-sm font-medium">{c.fullName}</p>
+                      <p className="truncate text-xs text-fg-subtle">
+                        {[c.jobTitle, c.department].filter(Boolean).join(' · ') || c.email || '—'}
+                      </p>
+                    </div>
+                    <span className="hidden max-w-48 truncate text-xs text-fg-muted sm:block">
+                      {c.email ?? c.phone ?? c.mobile ?? ''}
+                    </span>
+                    <span className="hidden w-32 truncate text-right text-xs text-fg-muted md:block">
+                      {c.owner?.fullName ?? 'Unassigned'}
+                    </span>
+                  </Link>
+                </motion.li>
+              ))}
+            </motion.ul>
+            {total > shown && (
+              <Link
+                to={`/contacts?companyId=${company.id}`}
+                className="mt-3 inline-block text-xs font-medium text-primary hover:underline"
+              >
+                View all {total} contacts
+              </Link>
+            )}
+          </>
+        )}
+      </CardContent>
+    </Card>
+  );
+}
+
+function LeadsSection({ company }: { company: CompanyDTO }) {
   const people = useLeads({ companyId: company.id, limit: 100, sortBy: 'updatedAt:desc' });
   const { get } = useLeadStatuses();
   const canCreate = usePermission('leads:create');
@@ -178,28 +289,24 @@ function PeopleTab({ company }: { company: CompanyDTO }) {
     <Card>
       <CardHeader>
         <div>
-          <CardTitle>People at {company.name}</CardTitle>
+          <CardTitle>Leads</CardTitle>
           <p className="mt-0.5 text-xs text-fg-subtle">Leads linked to this company that you can see</p>
         </div>
         {canCreate && (
           <Button size="sm" variant="secondary" leftIcon={<Plus className="size-3.5" />} onClick={add}>
-            Add person
+            Add lead
           </Button>
         )}
       </CardHeader>
       <CardContent className="pt-3">
         {people.isLoading ? (
-          <div className="space-y-2">
-            {[0, 1, 2].map((i) => (
-              <Skeleton key={i} className="h-12 rounded-lg" />
-            ))}
-          </div>
+          <ListSkeleton />
         ) : !people.data?.results.length ? (
           <EmptyState
             className="py-8"
             icon={<Users />}
-            title="No one linked yet"
-            description="Link leads to this company from the lead form, or add a person here."
+            title="No leads linked yet"
+            description="Link leads to this company from the lead form, or add one here."
           />
         ) : (
           <motion.ul
@@ -211,10 +318,7 @@ function PeopleTab({ company }: { company: CompanyDTO }) {
             {people.data.results.map((lead) => {
               const status = get(lead.status);
               return (
-                <motion.li
-                  key={lead.id}
-                  variants={{ hidden: { opacity: 0, x: -6 }, show: { opacity: 1, x: 0 } }}
-                >
+                <motion.li key={lead.id} variants={rowVariants}>
                   <Link
                     to={`/leads/${lead.id}`}
                     className="flex items-center gap-3 rounded-lg px-2 py-2 transition-colors hover:bg-surface-2"
@@ -238,6 +342,17 @@ function PeopleTab({ company }: { company: CompanyDTO }) {
         )}
       </CardContent>
     </Card>
+  );
+}
+
+function PeopleTab({ company }: { company: CompanyDTO }) {
+  const canContacts = usePermission('contacts:view');
+  const canLeads = usePermission('leads:view');
+  return (
+    <div className="space-y-6">
+      {canContacts && <ContactsSection company={company} />}
+      {canLeads && <LeadsSection company={company} />}
+    </div>
   );
 }
 
@@ -300,6 +415,14 @@ function OverviewTab({ company: c }: { company: CompanyDTO }) {
               <dd className="truncate">{c.domain ?? '—'}</dd>
             </div>
             <div className="flex justify-between gap-3">
+              <dt className="text-fg-subtle">Contacts</dt>
+              <dd className="tabular">{c.contactCount}</dd>
+            </div>
+            <div className="flex justify-between gap-3">
+              <dt className="text-fg-subtle">Leads</dt>
+              <dd className="tabular">{c.leadCount}</dd>
+            </div>
+            <div className="flex justify-between gap-3">
               <dt className="text-fg-subtle">Created</dt>
               <dd title={formatDateTime(c.createdAt)}>{formatDate(c.createdAt)}</dd>
             </div>
@@ -343,7 +466,7 @@ function ActivityTab({ id }: { id: string }) {
           <EmptyState
             icon={<Activity />}
             title="No activity yet"
-            description="Changes, tasks and notes on this company will show up here."
+            description="Changes, tasks, notes and files on this company will show up here."
           />
         )}
       </CardContent>
@@ -356,13 +479,18 @@ export function CompanyDetailPage() {
   const navigate = useNavigate();
   const [params, setParams] = useSearchParams();
   const company = useCompany(id);
+  useTrackRecent(company.data ? recentCompany(company.data) : null);
+  useForgetIfMissing('company', id, company.error);
   const openEdit = useCompanyDrawer((s) => s.openEdit);
   const canManage = usePermission('companies:manage');
   const canLeads = usePermission('leads:view');
+  const canContacts = usePermission('contacts:view');
   const canTasks = usePermission('tasks:view');
   const [toDelete, setToDelete] = useState<CompanyDTO | null>(null);
 
-  const allowed: Tab[] = TABS.filter((t) => (t !== 'people' || canLeads) && (t !== 'tasks' || canTasks));
+  const allowed: Tab[] = TABS.filter(
+    (t) => (t !== 'people' || canLeads || canContacts) && (t !== 'tasks' || canTasks),
+  );
   const requested = params.get('tab') as Tab | null;
   const tab: Tab = requested && allowed.includes(requested) ? requested : 'overview';
 
@@ -413,9 +541,15 @@ export function CompanyDetailPage() {
   const c = company.data;
   const items: TabItem<Tab>[] = [
     { value: 'overview', label: 'Overview', icon: <Building2 /> },
-    { value: 'people', label: 'People', icon: <Users />, count: c.leadCount },
+    {
+      value: 'people',
+      label: 'People',
+      icon: <Users />,
+      count: (canContacts ? c.contactCount : 0) + (canLeads ? c.leadCount : 0),
+    },
     { value: 'tasks', label: 'Tasks', icon: <SquareCheckBig /> },
     { value: 'notes', label: 'Notes', icon: <NotebookPen /> },
+    { value: 'files', label: 'Files', icon: <Paperclip /> },
     { value: 'activity', label: 'Activity', icon: <Activity /> },
   ];
 
@@ -475,6 +609,7 @@ export function CompanyDetailPage() {
         {tab === 'people' && <PeopleTab company={c} />}
         {tab === 'tasks' && <TasksPanel related={{ type: 'company', id: c.id, label: c.name }} />}
         {tab === 'notes' && <NotesPanel parentType="company" parentId={c.id} label={c.name} />}
+        {tab === 'files' && <FilesPanel parentType="company" parentId={c.id} label={c.name} />}
         {tab === 'activity' && <ActivityTab id={c.id} />}
       </motion.div>
 

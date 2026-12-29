@@ -34,6 +34,7 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Field } from '@/components/ui/field';
 import { Input, NativeSelect } from '@/components/ui/input';
+import { StorageCard } from '@/features/files/StorageCard';
 import { useAuth } from '@/lib/auth-store';
 import { handleFormError } from '@/lib/form';
 import { toKey } from '@/lib/utils';
@@ -391,6 +392,7 @@ export function WorkspacePage() {
       />
       <div className="space-y-6">
         <GeneralSettings />
+        <StorageCard />
         <StatusEditor />
       </div>
     </div>

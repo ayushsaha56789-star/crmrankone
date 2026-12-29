@@ -65,6 +65,7 @@ function invalidateTaskViews(qc: QueryClient) {
   void qc.invalidateQueries({ queryKey: taskKeys.all });
   void qc.invalidateQueries({ queryKey: ['leads', 'activity'] });
   void qc.invalidateQueries({ queryKey: ['companies', 'activity'] });
+  void qc.invalidateQueries({ queryKey: ['contacts', 'activity'] });
   void qc.invalidateQueries({ queryKey: ['dashboard'] });
 }
 

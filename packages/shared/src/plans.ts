@@ -4,7 +4,7 @@ export type Plan = (typeof PLANS)[number];
 export const PLAN_FEATURES = [
   'customRoles',
   'teams',
-  'importLeads',
+  'dataImport',
   'emailCampaigns',
   'integrations',
   'aiAssist',
@@ -16,6 +16,8 @@ export interface PlanLimits {
   maxUsers: number | null;
   maxLeads: number | null;
   maxCustomRoles: number | null;
+  /** File storage across the workspace, in megabytes. */
+  maxStorageMb: number | null;
   aiCreditsMonthly: number | null;
   features: Record<PlanFeature, boolean>;
 }
@@ -36,11 +38,12 @@ export const PLAN_CATALOG: Record<Plan, PlanInfo> = {
       maxUsers: 3,
       maxLeads: 1000,
       maxCustomRoles: 0,
+      maxStorageMb: 1024,
       aiCreditsMonthly: 50,
       features: {
         customRoles: false,
         teams: false,
-        importLeads: true,
+        dataImport: true,
         emailCampaigns: false,
         integrations: false,
         aiAssist: true,
@@ -55,11 +58,12 @@ export const PLAN_CATALOG: Record<Plan, PlanInfo> = {
       maxUsers: 25,
       maxLeads: 100_000,
       maxCustomRoles: 15,
+      maxStorageMb: 100 * 1024,
       aiCreditsMonthly: 2000,
       features: {
         customRoles: true,
         teams: true,
-        importLeads: true,
+        dataImport: true,
         emailCampaigns: true,
         integrations: true,
         aiAssist: true,
@@ -74,11 +78,12 @@ export const PLAN_CATALOG: Record<Plan, PlanInfo> = {
       maxUsers: null,
       maxLeads: null,
       maxCustomRoles: null,
+      maxStorageMb: null,
       aiCreditsMonthly: null,
       features: {
         customRoles: true,
         teams: true,
-        importLeads: true,
+        dataImport: true,
         emailCampaigns: true,
         integrations: true,
         aiAssist: true,

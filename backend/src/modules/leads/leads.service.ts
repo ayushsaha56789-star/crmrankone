@@ -17,11 +17,10 @@ import { ApiError } from '../../lib/errors.js';
 import { escapeRegex, parseSort } from '../../lib/http.js';
 import { assertWithinLimit } from '../../lib/plan.js';
 import { deleteAttachedWork } from '../access/cascade.js';
-import { assertActiveMember } from '../access/related.js';
-import { and as andFilters, companyScope, leadScope as scopeFor } from '../access/scope.js';
+import { assertActiveMember, linkableCompany } from '../access/related.js';
+import { and as andFilters, leadScope as scopeFor } from '../access/scope.js';
 import { listActivity, recordActivity, type ActivityInput } from '../activity/activity.service.js';
 import type { Principal } from '../auth/principal.js';
-import { Company } from '../companies/company.model.js';
 import { getOrgSettings } from '../organizations/organizations.service.js';
 import { fullName } from '../users/user.mapper.js';
 import { LEAD_POPULATE, toLeadDTO, type PopulatedLead } from './lead.mapper.js';
@@ -103,20 +102,6 @@ async function defaultStatus(principal: Principal): Promise<string> {
 
 const assertAssignable = (ownerId: string | null | undefined) => assertActiveMember(ownerId, 'ownerId');
 
-/** A company the caller may link a lead to: they must be able to see it. */
-async function linkableCompany(
-  principal: Principal,
-  companyId: string,
-): Promise<{ id: string; name: string }> {
-  const company = principal.permissions.has('companies:view')
-    ? await Company.findOne(andFilters({ _id: companyId }, await companyScope(principal)))
-        .select('name')
-        .lean()
-    : null;
-  if (!company) throw ApiError.validation({ companyId: ['Choose a company you can see'] });
-  return { id: String(company._id), name: company.name };
-}
-
 /**
  * Resolves the company fields of a create/update: linking a company copies
  * its name; typing a different company name on a linked lead unlinks it.
@@ -142,6 +127,18 @@ async function resolveCompanyFields(
     if (current?.companyId && input.companyName !== current.companyName) out.companyId = null;
   }
   return out;
+}
+
+/** The status new leads get when none is given: the first "open" status. */
+export async function defaultLeadStatus(principal: Principal): Promise<string> {
+  return defaultStatus(principal);
+}
+
+/** `count` board positions above the current top of a column, in top-to-bottom order. */
+export async function ranksOnTop(status: string, count: number): Promise<number[]> {
+  const first = await Lead.findOne({ status }).sort({ rank: 1 }).select('rank').lean();
+  const base = first ? first.rank : 0;
+  return Array.from({ length: count }, (_, i) => base - (count - i) * RANK_GAP);
 }
 
 async function topRank(status: string): Promise<number> {
@@ -171,8 +168,16 @@ function normalise(value: unknown): unknown {
 
 // ── Queries ────────────────────────────────────────────────────────────────
 
+/** Scope + list filters: what the list (and the CSV export) shows for this query. */
+export async function leadListFilter(
+  principal: Principal,
+  query: Omit<LeadListQuery, 'page' | 'limit'>,
+): Promise<Filter> {
+  return and(await leadScope(principal), listFilters(query));
+}
+
 export async function listLeads(principal: Principal, query: LeadListQuery): Promise<Paginated<LeadDTO>> {
-  const filter = and(await leadScope(principal), listFilters(query));
+  const filter = await leadListFilter(principal, query);
   const [totalResults, leads] = await Promise.all([
     Lead.countDocuments(filter),
     Lead.find(filter)

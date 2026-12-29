@@ -19,7 +19,7 @@ RUN npm run build -w frontend \
 
 # Runs as a non-root user and listens on 8080.
 FROM nginxinc/nginx-unprivileged:1.27-alpine
-ENV API_UPSTREAM=http://api:4000
+ENV API_UPSTREAM=http://api:4000 FILES_ORIGIN=""
 COPY frontend/nginx/security-headers.conf /etc/nginx/snippets/security-headers.conf
 COPY frontend/nginx/default.conf.template /etc/nginx/templates/default.conf.template
 COPY --from=build /app/frontend/dist /usr/share/nginx/html

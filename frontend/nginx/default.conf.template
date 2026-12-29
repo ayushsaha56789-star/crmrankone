@@ -5,6 +5,9 @@ server {
   server_tokens off;
   client_max_body_size 1m;
 
+  # With FILE_STORAGE=s3, thumbnails load from presigned bucket URLs: FILES_ORIGIN=https://<bucket>.s3.<region>.amazonaws.com
+  set $files_origin "${FILES_ORIGIN}";
+
   # Assets are gzipped at image build time; serve the .gz directly.
   gzip_static on;
   gzip on;
@@ -20,6 +23,29 @@ server {
     proxy_set_header X-Forwarded-Proto $scheme;
     proxy_set_header X-Request-Id $request_id;
     proxy_read_timeout 60s;
+
+    # File uploads (FILE_MAX_SIZE_MB, 25 MB by default) stream straight to the API,
+    # which checks access and quota before reading the body.
+    location = /v1/files {
+      proxy_pass ${API_UPSTREAM};
+      client_max_body_size 26m;
+      proxy_request_buffering off;
+      proxy_read_timeout 300s;
+      proxy_send_timeout 300s;
+    }
+
+    # CSV imports arrive as JSON rows (the API caps the body at 6 MB).
+    location /v1/imports/ {
+      proxy_pass ${API_UPSTREAM};
+      client_max_body_size 7m;
+      proxy_read_timeout 120s;
+    }
+
+    # Exports stream up to 50,000 rows.
+    location /v1/exports/ {
+      proxy_pass ${API_UPSTREAM};
+      proxy_read_timeout 120s;
+    }
   }
 
   # Hashed build assets never change: cache for a year.

@@ -2,7 +2,7 @@ import { model, Schema, type Types } from 'mongoose';
 import type { ActivityEntityType, ActivityType } from '@rankone/shared';
 import { tenantPlugin } from '../../db/tenantPlugin.js';
 
-/** Business activity feed (what happened to a lead or company), shown on timelines and the dashboard. */
+/** Business activity feed (what happened to a lead, company or contact), shown on timelines and the dashboard. */
 export interface ActivityDoc {
   _id: Types.ObjectId;
   orgId: Types.ObjectId;
@@ -19,7 +19,7 @@ export interface ActivityDoc {
 const activitySchema = new Schema<ActivityDoc>(
   {
     type: { type: String, required: true },
-    entityType: { type: String, enum: ['lead', 'company', 'member'], required: true },
+    entityType: { type: String, enum: ['lead', 'company', 'contact', 'member'], required: true },
     entityId: { type: Schema.Types.ObjectId, required: true },
     entityLabel: { type: String, default: null },
     actorId: { type: Schema.Types.ObjectId, ref: 'User', default: null },

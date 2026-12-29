@@ -4,7 +4,7 @@ import { ApiError } from './errors.js';
 const FEATURE_LABELS: Record<PlanFeature, string> = {
   customRoles: 'Custom roles',
   teams: 'Teams',
-  importLeads: 'Lead import',
+  dataImport: 'Data import',
   emailCampaigns: 'Email campaigns',
   integrations: 'Integrations',
   aiAssist: 'AI assist',

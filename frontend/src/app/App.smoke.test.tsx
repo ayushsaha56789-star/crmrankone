@@ -3,7 +3,9 @@ import {
   PERMISSIONS,
   PLAN_CATALOG,
   type CompanyDTO,
+  type ContactDTO,
   type DashboardSummary,
+  type FileDTO,
   type LeadDTO,
   type MeResponse,
   type MemberDTO,
@@ -82,6 +84,7 @@ const company: CompanyDTO = {
   tags: ['enterprise'],
   owner: userRef,
   leadCount: 1,
+  contactCount: 1,
   lastActivityAt: now,
   createdBy: userRef,
   createdAt: now,
@@ -113,6 +116,45 @@ const lead: LeadDTO = {
   createdBy: { id: user.id, fullName: user.fullName, email: user.email },
   createdAt: now,
   updatedAt: now,
+};
+const contact: ContactDTO = {
+  id: 'p1'.padEnd(24, '0'),
+  firstName: 'Katherine',
+  lastName: 'Johnson',
+  fullName: 'Katherine Johnson',
+  email: 'katherine@initech.test',
+  phone: '+1 555 0100',
+  mobile: null,
+  jobTitle: 'Head of Research',
+  department: 'Flight',
+  linkedinUrl: null,
+  company: { id: company.id, name: company.name, domain: company.domain },
+  city: 'Hampton',
+  country: 'USA',
+  description: 'Computes orbital trajectories by hand',
+  tags: ['champion'],
+  owner: userRef,
+  lastActivityAt: now,
+  createdBy: userRef,
+  createdAt: now,
+  updatedAt: now,
+};
+const file: FileDTO = {
+  id: 'f1'.padEnd(24, '0'),
+  name: 'Pilot proposal.pdf',
+  ext: 'pdf',
+  mimeType: 'application/pdf',
+  size: 245_760,
+  category: 'pdf',
+  previewable: true,
+  parentType: 'contact',
+  parentId: contact.id,
+  uploadedBy: userRef,
+  createdAt: now,
+  updatedAt: now,
+  thumbnailUrl: null,
+  canRename: true,
+  canDelete: true,
 };
 const summary: DashboardSummary = {
   totals: {
@@ -217,6 +259,24 @@ function respond(path: string): unknown {
         entityLabel: company.name,
       },
     ];
+  if (path === '/v1/contacts') return page([contact]);
+  if (path === '/v1/contacts/tags') return ['champion'];
+  if (path === `/v1/contacts/${contact.id}`) return contact;
+  if (path === `/v1/contacts/${contact.id}/activity`)
+    return [
+      {
+        ...summary.recentActivity[0],
+        id: 'a3',
+        type: 'file.uploaded',
+        entityType: 'contact',
+        entityId: contact.id,
+        entityLabel: contact.fullName,
+        detail: file.name,
+      },
+    ];
+  if (path === '/v1/files') return page([file]);
+  if (path === '/v1/files/usage')
+    return { usedBytes: 1_258_291, limitBytes: 1024 ** 3, maxFileBytes: 25 * 1024 ** 2, fileCount: 1 };
   if (path === '/v1/tasks') return page([task]);
   if (path === '/v1/tasks/summary') return { overdue: 0, today: 1, upcoming: 0, noDueDate: 0, open: 1 };
   if (path === '/v1/notes') return page([note]);
@@ -314,7 +374,14 @@ describe('app smoke', () => {
     await visit('/companies', 'initech.test');
     await visit(`/companies/${company.id}`, 'Makes TPS report software');
     await visit(`/companies/${company.id}?tab=people`, 'Grace Hopper');
+    expect(screen.getAllByText('Katherine Johnson')).not.toHaveLength(0);
+    await visit(`/companies/${company.id}?tab=files`, 'Pilot proposal.pdf');
     await visit(`/companies/${company.id}?tab=activity`, /added the company/);
+    await visit('/contacts', 'Katherine Johnson');
+    await visit(`/contacts/${contact.id}`, 'Computes orbital trajectories by hand');
+    await visit(`/contacts/${contact.id}?tab=files`, 'Pilot proposal.pdf');
+    await visit(`/contacts/${contact.id}?tab=activity`, /uploaded/);
+    await visit(`/leads/${lead.id}?tab=files`, 'Pilot proposal.pdf');
     await visit('/tasks', 'Send the pilot proposal');
     await visit('/settings/profile', 'How you appear to your teammates.');
     await visit('/settings/security', 'Active sessions');
@@ -322,6 +389,7 @@ describe('app smoke', () => {
     await visit('/settings/roles', 'Built-in roles');
     await visit('/settings/teams', 'No teams yet');
     await visit('/settings/workspace', 'Lead statuses');
+    expect(await screen.findByText(/of 1\sGB used/)).toBeTruthy();
     await visit('/settings/audit', 'auth.login');
     await visit('/nope', 'This page took a wrong turn');
 

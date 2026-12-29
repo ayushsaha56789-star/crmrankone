@@ -1,5 +1,5 @@
 import { TASK_PRIORITY_LABELS, TASK_TYPE_LABELS, type TaskDTO } from '@rankone/shared';
-import { Bell, Building2, CalendarDays, Ellipsis, Flag, Pencil, Trash, UserRound } from 'lucide-react';
+import { Bell, CalendarDays, Ellipsis, Flag, Pencil, Trash, UserRound } from 'lucide-react';
 import { motion } from 'motion/react';
 import { useState } from 'react';
 import { Link } from 'react-router';
@@ -10,12 +10,18 @@ import { ConfirmDialog } from '@/components/ui/dialog';
 import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger, Tooltip } from '@/components/ui/menu';
 import { usePermission } from '@/hooks/usePermission';
 import { formatDue, isOverdue } from '@/lib/dates';
+import { RELATED_ICONS, relatedPath } from '@/lib/related';
 import { cn, formatDateTime } from '@/lib/utils';
 import { useDeleteTask, useSetTaskStatus } from './api';
 import { PRIORITY_TONE, TASK_TYPE_ICONS } from './meta';
 import { useTaskDialog } from './task-dialog-store';
 
 /** Round check button: springs on press, draws the tick when done. */
+function RelatedIcon({ type }: { type: keyof typeof RELATED_ICONS }) {
+  const Icon = RELATED_ICONS[type];
+  return <Icon className="size-3 shrink-0" />;
+}
+
 export function TaskCheck({
   done,
   onToggle,
@@ -186,16 +192,10 @@ export function TaskItem({
           )}
           {showRelated && task.related && (
             <Link
-              to={
-                task.related.type === 'lead' ? `/leads/${task.related.id}` : `/companies/${task.related.id}`
-              }
+              to={relatedPath(task.related.type, task.related.id)}
               className="inline-flex max-w-48 items-center gap-1 rounded-full bg-surface-2 px-2 py-0.5 text-fg-muted transition-colors hover:bg-primary-soft hover:text-primary"
             >
-              {task.related.type === 'lead' ? (
-                <UserRound className="size-3 shrink-0" />
-              ) : (
-                <Building2 className="size-3 shrink-0" />
-              )}
+              <RelatedIcon type={task.related.type} />
               <span className="truncate">{task.related.label}</span>
             </Link>
           )}

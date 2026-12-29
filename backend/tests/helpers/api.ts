@@ -1,8 +1,11 @@
 import { randomBytes } from 'node:crypto';
 import request from 'supertest';
 import type { AuthResponse, MeResponse } from '@rankone/shared';
+import type { Plan } from '@rankone/shared';
 import { createApp } from '../../src/app.js';
+import { runAsSystem } from '../../src/lib/context.js';
 import { outbox } from '../../src/lib/mailer.js';
+import { Organization } from '../../src/modules/organizations/organization.model.js';
 
 export const app = createApp();
 export const api = () => request(app);
@@ -54,6 +57,12 @@ export async function login(email: string, password = PASSWORD): Promise<TestUse
   const res = await api().post('/v1/auth/login').send({ email, password });
   if (res.status !== 200) throw new Error(`login failed: ${res.status} ${JSON.stringify(res.body)}`);
   return toTestUser(res, email, password);
+}
+
+/** Moves the workspace to another plan and logs in again (principals are cached per session). */
+export async function setPlan(user: TestUser, plan: Plan): Promise<TestUser> {
+  await runAsSystem(() => Organization.updateOne({ _id: user.me.organization.id }, { $set: { plan } }));
+  return login(user.email, user.password);
 }
 
 export function bearer(user: { token: string }) {
@@ -142,4 +151,35 @@ export async function createNote(
     'note',
     await api().post('/v1/notes').set(bearer(user)).send({ parentType, parentId, body }),
   );
+}
+
+export async function createContact(user: TestUser, body: Record<string, unknown> = {}) {
+  return created<{ id: string } & Record<string, unknown>>(
+    'contact',
+    await api()
+      .post('/v1/contacts')
+      .set(bearer(user))
+      .send({ firstName: 'Cora', lastName: 'Contact', ...body }),
+  );
+}
+
+/** A real 16x16 PNG, so content sniffing accepts it. */
+export function pngBytes(): Buffer {
+  return Buffer.from(
+    'iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAIAAACQkWg2AAAAFklEQVR42mNITvtIEmIY1TCqYfhqAABsrLoQohLTXQAAAABJRU5ErkJggg==',
+    'base64',
+  );
+}
+
+export function upload(
+  user: TestUser,
+  parent: { type: string; id: string },
+  content: Buffer | string,
+  filename: string,
+) {
+  return api()
+    .post('/v1/files')
+    .query({ parentType: parent.type, parentId: parent.id })
+    .set(bearer(user))
+    .attach('file', typeof content === 'string' ? Buffer.from(content) : content, filename);
 }

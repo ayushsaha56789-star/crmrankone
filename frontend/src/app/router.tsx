@@ -97,6 +97,20 @@ export const router = createBrowserRouter([
                 ),
               },
               {
+                path: 'contacts',
+                lazy: page(
+                  () => import('@/features/contacts/ContactsPage').then((m) => m.ContactsPage),
+                  'contacts:view',
+                ),
+              },
+              {
+                path: 'contacts/:id',
+                lazy: page(
+                  () => import('@/features/contacts/ContactDetailPage').then((m) => m.ContactDetailPage),
+                  'contacts:view',
+                ),
+              },
+              {
                 path: 'tasks',
                 lazy: page(() => import('@/features/tasks/TasksPage').then((m) => m.TasksPage), 'tasks:view'),
               },

@@ -12,9 +12,10 @@ import { ApiError } from '../../lib/errors.js';
 import { escapeRegex, parseSort } from '../../lib/http.js';
 import { deleteAttachedWork } from '../access/cascade.js';
 import { assertActiveMember } from '../access/related.js';
-import { and as andFilters, companyScope as scopeFor, leadScope } from '../access/scope.js';
+import { and as andFilters, companyScope as scopeFor, contactScope, leadScope } from '../access/scope.js';
 import { listActivity, recordActivity } from '../activity/activity.service.js';
 import type { Principal } from '../auth/principal.js';
+import { Contact, type ContactDoc } from '../contacts/contact.model.js';
 import { Lead, type LeadDoc } from '../leads/lead.model.js';
 import { toCompanyDTO, type PopulatedCompany } from './company.mapper.js';
 import { Company, type CompanyDoc } from './company.model.js';
@@ -53,7 +54,7 @@ function ownerFilter(ownerIds: string[] | undefined): Filter {
   return { ownerId: { $in: values } };
 }
 
-function listFilters(query: CompanyListQuery): Filter {
+function listFilters(query: Omit<CompanyListQuery, 'page' | 'limit'>): Filter {
   return and(
     searchFilter(query.q),
     query.industry?.length
@@ -84,23 +85,51 @@ function isDuplicateDomain(err: unknown): boolean {
 const duplicateDomain = () =>
   ApiError.conflict('A company with this domain already exists', { field: 'domain' });
 
-/** Leads per company, counting only leads the caller can see. */
-async function leadCounts(principal: Principal, companyIds: Types.ObjectId[]): Promise<Map<string, number>> {
-  if (!companyIds.length || !principal.permissions.has('leads:view')) return new Map();
-  const rows = await Lead.aggregate<{ _id: Types.ObjectId; n: number }>([
-    { $match: andFilters<LeadDoc>({ companyId: { $in: companyIds } }, await leadScope<LeadDoc>(principal)) },
-    { $group: { _id: '$companyId', n: { $sum: 1 } } },
+type Counts = Map<string, { leads: number; contacts: number }>;
+
+/** Leads and contacts per company, counting only those the caller can see. */
+async function peopleCounts(principal: Principal, companyIds: Types.ObjectId[]): Promise<Counts> {
+  const counts: Counts = new Map(companyIds.map((id) => [String(id), { leads: 0, contacts: 0 }]));
+  if (!companyIds.length) return counts;
+  const group = { $group: { _id: '$companyId', n: { $sum: 1 } } };
+  const [leads, contacts] = await Promise.all([
+    principal.permissions.has('leads:view')
+      ? Lead.aggregate<{ _id: Types.ObjectId; n: number }>([
+          {
+            $match: andFilters<LeadDoc>(
+              { companyId: { $in: companyIds } },
+              await leadScope<LeadDoc>(principal),
+            ),
+          },
+          group,
+        ])
+      : [],
+    principal.permissions.has('contacts:view')
+      ? Contact.aggregate<{ _id: Types.ObjectId; n: number }>([
+          {
+            $match: andFilters<ContactDoc>(
+              { companyId: { $in: companyIds } },
+              await contactScope<ContactDoc>(principal),
+            ),
+          },
+          group,
+        ])
+      : [],
   ]);
-  return new Map(rows.map((r) => [String(r._id), r.n]));
+  for (const row of leads) counts.get(String(row._id))!.leads = row.n;
+  for (const row of contacts) counts.get(String(row._id))!.contacts = row.n;
+  return counts;
 }
+
+const NO_PEOPLE = { leads: 0, contacts: 0 };
 
 async function getScoped(principal: Principal, id: string): Promise<CompanyDTO> {
   const company = await Company.findOne(and({ _id: id }, await companyScope(principal)))
     .populate(POPULATE)
     .lean<PopulatedCompany>();
   if (!company) throw ApiError.notFound('Company');
-  const counts = await leadCounts(principal, [company._id]);
-  return toCompanyDTO(company, counts.get(String(company._id)) ?? 0);
+  const counts = await peopleCounts(principal, [company._id]);
+  return toCompanyDTO(company, counts.get(String(company._id)) ?? NO_PEOPLE);
 }
 
 function normalise(value: unknown): unknown {
@@ -111,11 +140,19 @@ function normalise(value: unknown): unknown {
 
 // ── Queries ────────────────────────────────────────────────────────────────
 
+/** Scope + list filters: what the list (and the CSV export) shows for this query. */
+export async function companyListFilter(
+  principal: Principal,
+  query: Omit<CompanyListQuery, 'page' | 'limit'>,
+): Promise<Filter> {
+  return and(await companyScope(principal), listFilters(query));
+}
+
 export async function listCompanies(
   principal: Principal,
   query: CompanyListQuery,
 ): Promise<Paginated<CompanyDTO>> {
-  const filter = and(await companyScope(principal), listFilters(query));
+  const filter = await companyListFilter(principal, query);
   const [totalResults, companies] = await Promise.all([
     Company.countDocuments(filter),
     Company.find(filter)
@@ -125,12 +162,12 @@ export async function listCompanies(
       .populate(POPULATE)
       .lean<PopulatedCompany[]>(),
   ]);
-  const counts = await leadCounts(
+  const counts = await peopleCounts(
     principal,
     companies.map((c) => c._id),
   );
   return {
-    results: companies.map((c) => toCompanyDTO(c, counts.get(String(c._id)) ?? 0)),
+    results: companies.map((c) => toCompanyDTO(c, counts.get(String(c._id)) ?? NO_PEOPLE)),
     page: query.page,
     limit: query.limit,
     totalPages: Math.max(1, Math.ceil(totalResults / query.limit)),
@@ -239,8 +276,12 @@ export async function updateCompany(
 export async function deleteCompany(principal: Principal, id: string): Promise<void> {
   const company = await Company.findOneAndDelete(and({ _id: id }, await companyScope(principal))).lean();
   if (!company) throw ApiError.notFound('Company');
-  // Leads stay (with the company name as text); the company's own notes and tasks go.
-  await Lead.updateMany({ companyId: company._id }, { $set: { companyId: null } });
+  // Leads stay (with the company name as text) and contacts stay (without a company);
+  // the company's own notes, tasks and files go.
+  await Promise.all([
+    Lead.updateMany({ companyId: company._id }, { $set: { companyId: null } }),
+    Contact.updateMany({ companyId: company._id }, { $set: { companyId: null } }),
+  ]);
   await deleteAttachedWork('company', [company._id]);
   await recordActivity({
     type: 'company.deleted',

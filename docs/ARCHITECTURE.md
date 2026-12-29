@@ -24,7 +24,7 @@ src/modules/<feature>/
   <feature>.mapper.ts    doc → DTO (explicit allow-list of fields)
 ```
 
-Cross-cutting access rules live in `src/modules/access/`: `scope.ts` (own/team/org filters for leads, companies and tasks), `related.ts` (loading the lead or company a task/note belongs to, inside the caller's scope) and `cascade.ts` (deleting a record's notes and tasks with it). Background work (task reminders) runs in-process with atomic claims, so it is safe with several API instances.
+Cross-cutting access rules live in `src/modules/access/`: `scope.ts` (own/team/org filters for leads, companies, contacts and tasks), `related.ts` (loading the lead, company or contact a task, note or file belongs to, inside the caller's scope; batch visibility checks for search) and `cascade.ts` (deleting a record's tasks, notes and files with it). Background work (task reminders) runs in-process with atomic claims, so it is safe with several API instances.
 
 `endpoint()` ([middleware/endpoint.ts](../backend/src/middleware/endpoint.ts)) is the controller layer: it validates input with the shared schemas, gives the handler typed `body`/`query`/`params`/`auth`, and serialises the result (or `204`). Express 5 forwards async errors, so there is no `catchAsync`.
 
@@ -34,12 +34,32 @@ Cross-cutting access rules live in `src/modules/access/`: `scope.ts` (own/team/o
 requestContext (request id + AsyncLocalStorage)
 → pino-http → helmet → CORS allow-list → compression
 → [webhooks with raw body go here, Phase 6]
-→ express.json (100 KB) → cookie-parser → rejectDangerousPayloads
-→ /v1: per-IP rate limit → /health, /auth (public parts)
+→ express.json (6 MB for /v1/imports, 100 KB everywhere else) → cookie-parser → rejectDangerousPayloads
+→ /v1: per-IP rate limit → /health, /auth (public parts), /files/content/:token (signed link, no session)
 → authenticate (JWT → cached principal → runs rest of request in tenant context)
 → requirePermission(...) → endpoint (Zod) → service → model (tenantPlugin)
 → notFound → errorHandler ({ status, code, message, fields?, details?, requestId })
 ```
+
+## Files
+
+Metadata (name, type, size, sha256, parent record, uploader) lives in MongoDB; bytes live behind a small `StorageDriver` interface ([storage/types.ts](../backend/src/modules/files/storage/types.ts)):
+
+- **local** (development, single-server installs): files under `FILE_STORAGE_DIR`, served by the API through `/v1/files/content/:token`. The token is a 5-minute JWT with its own audience and an HMAC-derived key, bound to one file, one workspace and one disposition.
+- **s3** (production): any S3-compatible bucket; downloads are presigned GET URLs, so bytes never pass through the API. The AWS SDK is loaded only when this driver is selected.
+
+An upload is streamed by busboy into a temp file while it is hashed and counted. Access to the parent record and the plan's storage quota are checked before the body is read. The finished file's real type is sniffed ([sniff.ts](../backend/src/modules/files/sniff.ts)) and must match its extension before it is moved into storage. Files take their permissions from their parent: seeing a lead's files needs access to that lead; uploading needs edit rights on it; renaming or deleting needs to be the uploader or an editor with org-wide scope.
+
+## Search, import, export and saved views
+
+- **Global search** (`/v1/search`) fans out to every type the caller may view (leads, companies, contacts, tasks, notes, files), each with its own data-scope filter and a 2 s time limit. Notes and files are only returned when their parent record is visible.
+- **Import** (`/v1/imports/:resource`): the browser parses the CSV (papaparse) and maps columns; the API receives JSON rows. Each row is transformed (names split, labels and numbers parsed), de-duplicated within the file, matched to existing records (email; for companies domain, then name), validated with the same create/update schema as the form, linked to companies, then written in chunks. `dryRun` (the default) returns the exact counts and per-row issues without writing.
+- **Export** (`/v1/exports/:resource`) takes the same query string as the list page and streams CSV from a cursor, so 50,000 rows don't sit in memory.
+- **Saved views** store a list's query string. They are re-validated against the list schema on save, so a view can never hold a filter the list itself would reject.
+
+## Built-in roles stay current
+
+System roles are copied into each workspace when it is created. When a release adds permissions (contacts, imports and exports in Phase 2), `syncSystemRoles()` runs at startup and updates every workspace's built-in roles from the templates in `packages/shared/src/roles.ts`. Custom roles are never touched.
 
 ## Multi-tenancy (the most important decision)
 
@@ -48,9 +68,10 @@ Enforced in the **data layer**, so a forgotten filter cannot leak data:
 1. `authenticate` runs the rest of the request inside `AsyncLocalStorage` with `{ orgId, userId }`.
 2. [`tenantPlugin`](../backend/src/db/tenantPlugin.ts) adds a required, immutable `orgId` and injects it into **every** find, update, delete, count and distinct; prepends `$match` to aggregates; stamps it on inserts; and refuses cross-tenant writes.
 3. It **fails closed**: with no tenant in context it throws instead of reading everything. Cross-tenant work (login by email, token lookups) must opt out explicitly with `runAsSystem()`.
-4. It blocks the escape hatches: uncorrelated `$lookup` (also inside `$facet`), `$unionWith`, `bulkWrite`, `estimatedDocumentCount`.
-5. `runAsSystem()` / `runInTenant()` **await** their callback inside the context. Mongoose queries are lazy, so returning an un-awaited query would otherwise execute outside the context. (A test caught this; the helpers now make it impossible.)
-6. [`tests/tenantIsolation.test.ts`](../backend/tests/tenantIsolation.test.ts) proves isolation over HTTP and at the model level.
+4. Hook-added conditions are real `ObjectId`s: query cursors (used for CSV export) don't cast conditions added by middleware, and a string `orgId` would silently match nothing.
+5. It blocks the escape hatches: uncorrelated `$lookup` (also inside `$facet`), `$unionWith`, `bulkWrite`, `estimatedDocumentCount`.
+6. `runAsSystem()` / `runInTenant()` **await** their callback inside the context. Mongoose queries are lazy, so returning an un-awaited query would otherwise execute outside the context. (A test caught this; the helpers now make it impossible.)
+7. [`tests/tenantIsolation.test.ts`](../backend/tests/tenantIsolation.test.ts) proves isolation over HTTP and at the model level.
 
 Data **scope** (own / team / org) is a second, independent filter applied by services (e.g. `leadScope()`); records outside scope are `404`, never `403`, so their existence isn't revealed.
 
@@ -59,7 +80,7 @@ Data **scope** (own / team / org) is a second, independent filter applied by ser
 - **Access token**: HS256 JWT, 15 min, `iss`/`aud` checked, carries `sub`, `org`, `sid`. Kept in memory by the web app.
 - **Refresh token**: `<sessionId>.<256-bit secret>`, only its SHA-256 is stored. `httpOnly`, `SameSite=Strict`, `Path=/v1/auth` cookie. Rotated on every refresh; the last 10 used hashes are kept, and replaying one revokes the session (theft detection). A two-tab race within 15 s returns `REFRESH_RACE` instead.
 - **Principal cache**: each request resolves `session → user → role → org` once per 60 s (Redis in production). Logout, deactivation, role edits and password changes delete the cache entry, so revocation applies on the next request.
-- **RBAC**: roles hold permission keys (`leads:view`, …) plus a data scope. Six system roles are seeded per workspace and are read-only; custom roles need a paid plan. Nobody can grant a permission they don't hold.
+- **RBAC**: roles hold permission keys (`leads:view`, …) plus a data scope. Six system roles are seeded per workspace, read-only, and kept in sync with new permissions on startup; custom roles need a paid plan. Nobody can grant a permission they don't hold.
 
 ## Conventions for a new module
 

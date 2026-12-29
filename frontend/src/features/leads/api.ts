@@ -10,6 +10,7 @@ import type {
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { QueryValue } from '@/lib/api';
 import { api } from '@/lib/client';
+import { forgetRecent } from '@/lib/recent-store';
 
 export type LeadQuery = Record<string, QueryValue>;
 
@@ -102,6 +103,7 @@ export function useDeleteLead() {
     mutationFn: (id: string) => api.del(`/leads/${id}`),
     onSuccess: (_data, id) => {
       qc.removeQueries({ queryKey: leadKeys.detail(id) });
+      forgetRecent('lead', id);
       invalidate();
     },
   });
@@ -111,7 +113,10 @@ export function useBulkLeads() {
   const invalidate = useInvalidateLeads();
   return useMutation({
     mutationFn: (body: LeadBulkInput) => api.post<BulkResult>('/leads/bulk', body),
-    onSuccess: invalidate,
+    onSuccess: (_data, body) => {
+      if (body.action === 'delete') for (const id of body.ids) forgetRecent('lead', id);
+      invalidate();
+    },
   });
 }
 

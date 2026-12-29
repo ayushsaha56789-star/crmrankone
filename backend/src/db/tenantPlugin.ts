@@ -67,7 +67,8 @@ export function tenantPlugin(schema: Schema) {
     { document: false, query: true },
     function (this: Query<unknown, unknown>) {
       const orgId = tenantFor(this.model.modelName);
-      if (orgId) this.where({ orgId });
+      // A real ObjectId, not a string: query cursors don't cast conditions added by hooks.
+      if (orgId) this.where({ orgId: new Types.ObjectId(orgId) });
     },
   );
 

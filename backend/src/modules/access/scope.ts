@@ -28,6 +28,8 @@ export async function ownershipScope<T>(
 export const leadScope = <T>(principal: Principal) => ownershipScope<T>(principal, ['ownerId', 'createdBy']);
 export const companyScope = <T>(principal: Principal) =>
   ownershipScope<T>(principal, ['ownerId', 'createdBy']);
+export const contactScope = <T>(principal: Principal) =>
+  ownershipScope<T>(principal, ['ownerId', 'createdBy']);
 export const taskScope = <T>(principal: Principal) =>
   ownershipScope<T>(principal, ['assigneeId', 'createdBy']);
 

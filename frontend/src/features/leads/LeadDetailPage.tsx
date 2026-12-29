@@ -10,6 +10,7 @@ import {
   Link as LinkIcon,
   MapPin,
   NotebookPen,
+  Paperclip,
   Pencil,
   Phone,
   SquareCheckBig,
@@ -40,18 +41,20 @@ import {
 } from '@/components/ui/menu';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Tabs } from '@/components/ui/tabs';
+import { FilesPanel } from '@/features/files/FilesPanel';
 import { NotesPanel } from '@/features/notes/NotesPanel';
 import { useOwnerOptions } from '@/features/settings/api';
 import { TasksPanel } from '@/features/tasks/TasksPanel';
 import { usePermission } from '@/hooks/usePermission';
 import { isApiError } from '@/lib/api';
+import { recentLead, useForgetIfMissing, useTrackRecent } from '@/lib/recent-store';
 import { formatCurrency, formatDate, formatDateTime, formatRelative } from '@/lib/utils';
 import { useDeleteLead, useLead, useLeadActivity, useUpdateLead } from './api';
 import { useCurrency, useLeadStatuses } from './hooks';
 import { useLeadDrawer } from './lead-drawer-store';
 
-type Tab = 'overview' | 'tasks' | 'notes' | 'activity';
-const TABS: Tab[] = ['overview', 'tasks', 'notes', 'activity'];
+type Tab = 'overview' | 'tasks' | 'notes' | 'files' | 'activity';
+const TABS: Tab[] = ['overview', 'tasks', 'notes', 'files', 'activity'];
 
 function Header({ lead }: { lead: LeadDTO }) {
   const { statuses, get } = useLeadStatuses();
@@ -171,6 +174,8 @@ export function LeadDetailPage() {
   const requested = params.get('tab') as Tab | null;
   const tab: Tab = requested && allowed.includes(requested) ? requested : 'overview';
   const lead = useLead(id);
+  useTrackRecent(lead.data ? recentLead(lead.data) : null);
+  useForgetIfMissing('lead', id, lead.error);
   const activity = useLeadActivity(tab === 'activity' ? id : undefined);
   const openEdit = useLeadDrawer((s) => s.openEdit);
   const remove = useDeleteLead();
@@ -274,6 +279,7 @@ export function LeadDetailPage() {
             { value: 'overview', label: 'Overview', icon: <UserRound /> },
             { value: 'tasks', label: 'Tasks', icon: <SquareCheckBig /> },
             { value: 'notes', label: 'Notes', icon: <NotebookPen /> },
+            { value: 'files', label: 'Files', icon: <Paperclip /> },
             { value: 'activity', label: 'Activity', icon: <Activity /> },
           ] as const
         ).filter((i) => allowed.includes(i.value))}
@@ -283,6 +289,8 @@ export function LeadDetailPage() {
         <TasksPanel related={{ type: 'lead', id: l.id, label: l.fullName }} />
       ) : tab === 'notes' ? (
         <NotesPanel parentType="lead" parentId={l.id} label={l.fullName} />
+      ) : tab === 'files' ? (
+        <FilesPanel parentType="lead" parentId={l.id} label={l.fullName} />
       ) : tab === 'overview' ? (
         <div className="grid gap-6 lg:grid-cols-3">
           <Card className="lg:col-span-2">

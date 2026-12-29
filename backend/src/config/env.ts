@@ -36,16 +36,45 @@ const schema = z
     SMTP_USER: z.string().optional(),
     SMTP_PASSWORD: z.string().optional(),
     EMAIL_FROM: z.string().default('RankOne CRM <no-reply@rankone.local>'),
+
+    // Files: `local` keeps bytes on disk (dev, single server); `s3` for production.
+    FILE_STORAGE: z.enum(['local', 's3']).default('local'),
+    FILE_STORAGE_DIR: z.string().min(1).optional(),
+    FILE_MAX_SIZE_MB: z.coerce.number().int().min(1).max(500).default(25),
+    S3_BUCKET: z.string().min(3).optional(),
+    S3_REGION: z.string().min(1).default('us-east-1'),
+    /** S3-compatible endpoint (MinIO, Cloudflare R2, …). Leave empty for AWS. */
+    S3_ENDPOINT: z.url().optional(),
+    S3_FORCE_PATH_STYLE: boolString.default(false),
+    /** Optional: without them the AWS SDK uses its default chain (IAM role, env, profile). */
+    S3_ACCESS_KEY_ID: z.string().min(1).optional(),
+    S3_SECRET_ACCESS_KEY: z.string().min(1).optional(),
+    S3_KEY_PREFIX: z
+      .string()
+      .regex(/^[A-Za-z0-9_\-/]*$/, 'S3_KEY_PREFIX may only contain letters, digits, - _ /')
+      .default(''),
   })
   .superRefine((env, ctx) => {
-    if (env.NODE_ENV !== 'production') return;
     const fail = (path: string, message: string) => ctx.addIssue({ code: 'custom', path: [path], message });
+    if (env.FILE_STORAGE === 's3' && !env.S3_BUCKET)
+      fail('S3_BUCKET', 'S3_BUCKET is required when FILE_STORAGE=s3');
+    if (Boolean(env.S3_ACCESS_KEY_ID) !== Boolean(env.S3_SECRET_ACCESS_KEY)) {
+      fail('S3_SECRET_ACCESS_KEY', 'Set both S3_ACCESS_KEY_ID and S3_SECRET_ACCESS_KEY, or neither');
+    }
+    if (env.NODE_ENV !== 'production') return;
     if (!env.REDIS_URL)
       fail('REDIS_URL', 'REDIS_URL is required in production (shared rate limits and caches)');
     if (!env.ENCRYPTION_KEY) fail('ENCRYPTION_KEY', 'ENCRYPTION_KEY is required in production');
     if (env.COOKIE_SECURE === false) fail('COOKIE_SECURE', 'COOKIE_SECURE cannot be false in production');
     if (!env.APP_URL.startsWith('https://')) fail('APP_URL', 'APP_URL must use https in production');
     if (/change-me/i.test(env.JWT_ACCESS_SECRET)) fail('JWT_ACCESS_SECRET', 'Set a real JWT_ACCESS_SECRET');
+    // Local disk only works on one server with a persistent volume: make that a deliberate choice.
+    if (env.FILE_STORAGE === 'local' && !env.FILE_STORAGE_DIR) {
+      fail(
+        'FILE_STORAGE_DIR',
+        'Set FILE_STORAGE_DIR (a persistent volume) or use FILE_STORAGE=s3 in production',
+      );
+    }
   });
 
 function load() {
@@ -65,6 +94,7 @@ function load() {
       .map((o) => o.trim().replace(/\/$/, ''))
       .filter(Boolean),
     cookieSecure: env.COOKIE_SECURE ?? env.NODE_ENV === 'production',
+    maxFileBytes: env.FILE_MAX_SIZE_MB * 1024 * 1024,
   };
 }
 

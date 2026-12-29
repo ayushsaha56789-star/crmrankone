@@ -11,6 +11,7 @@ import { EmptyState } from '@/components/ui/empty-state';
 import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from '@/components/ui/menu';
 import { Skeleton } from '@/components/ui/skeleton';
 import { usePermission } from '@/hooks/usePermission';
+import { RELATED_EDIT_PERMISSION } from '@/lib/related';
 import { sanitizeNoteHtml } from '@/lib/sanitize';
 import { cn, formatDateTime, formatRelative } from '@/lib/utils';
 import { useCreateNote, useDeleteNote, useNotes, useUpdateNote } from './api';
@@ -174,7 +175,7 @@ function NoteCard({
   );
 }
 
-/** Notes on a lead or company: composer on top, pinned notes first, then newest. */
+/** Notes on a lead, company or contact: composer on top, pinned notes first, then newest. */
 export function NotesPanel({
   parentType,
   parentId,
@@ -184,7 +185,7 @@ export function NotesPanel({
   parentId: string;
   label: string;
 }) {
-  const canWrite = usePermission(parentType === 'lead' ? 'leads:update' : 'companies:manage');
+  const canWrite = usePermission(RELATED_EDIT_PERMISSION[parentType]);
   const notes = useNotes(parentType, parentId);
   const create = useCreateNote(parentType, parentId);
   const [pinNew, setPinNew] = useState(false);

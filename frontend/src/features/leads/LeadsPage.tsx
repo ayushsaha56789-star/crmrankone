@@ -9,6 +9,8 @@ import { ConfirmDialog } from '@/components/ui/dialog';
 import { EmptyState } from '@/components/ui/empty-state';
 import { PageHeader } from '@/components/ui/page-header';
 import { Segmented } from '@/components/ui/tabs';
+import { DataMenu, ImportButton } from '@/features/data-transfer/DataMenu';
+import { SavedViewsBar } from '@/features/views/SavedViewsBar';
 import { usePermission } from '@/hooks/usePermission';
 import { formatNumber } from '@/lib/utils';
 import { useDeleteLead, useLeadBoard, useLeads } from './api';
@@ -82,6 +84,7 @@ export function LeadsPage() {
                 { value: 'board', label: 'Board', icon: <SquareKanban /> },
               ]}
             />
+            <DataMenu resource="leads" filters={isBoard ? boardQuery : listQuery} total={total} />
             {canCreate && (
               <Button leftIcon={<Plus className="size-4" />} onClick={() => openCreate()}>
                 New lead
@@ -90,6 +93,8 @@ export function LeadsPage() {
           </>
         }
       />
+
+      <SavedViewsBar resource="leads" />
 
       <div className="mb-4">
         <LeadFilterBar
@@ -149,13 +154,16 @@ export function LeadsPage() {
                   <EmptyState
                     icon={<Users />}
                     title="Your pipeline starts here"
-                    description="Add your first lead by hand. Import and LinkedIn capture arrive in a later release."
+                    description="Add your first lead by hand, or bring your list in from a CSV file."
                     action={
-                      canCreate && (
-                        <Button leftIcon={<Plus className="size-4" />} onClick={() => openCreate()}>
-                          Add your first lead
-                        </Button>
-                      )
+                      <div className="flex flex-wrap items-center justify-center gap-2">
+                        {canCreate && (
+                          <Button leftIcon={<Plus className="size-4" />} onClick={() => openCreate()}>
+                            Add your first lead
+                          </Button>
+                        )}
+                        <ImportButton resource="leads" />
+                      </div>
                     }
                   />
                 )

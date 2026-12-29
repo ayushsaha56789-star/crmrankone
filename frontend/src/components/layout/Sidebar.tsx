@@ -2,6 +2,7 @@ import { PLAN_CATALOG, type Permission } from '@rankone/shared';
 import {
   Building2,
   ChartColumn,
+  ContactRound,
   Handshake,
   LayoutDashboard,
   Mail,
@@ -39,6 +40,7 @@ const MAIN_NAV: NavItem[] = [
   { label: 'Dashboard', icon: LayoutDashboard, to: '/dashboard' },
   { label: 'Leads', icon: Users, to: '/leads', permission: 'leads:view' },
   { label: 'Companies', icon: Building2, to: '/companies', permission: 'companies:view' },
+  { label: 'Contacts', icon: ContactRound, to: '/contacts', permission: 'contacts:view' },
   { label: 'Tasks', icon: SquareCheckBig, to: '/tasks', permission: 'tasks:view' },
   { label: 'Deals', icon: Handshake, soon: true },
   { label: 'Campaigns', icon: Mail, soon: true },

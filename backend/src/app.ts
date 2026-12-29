@@ -34,7 +34,8 @@ export function createApp(): Express {
         req: (req: { method: string; url: string; id: string }) => ({
           id: req.id,
           method: req.method,
-          url: req.url,
+          // Signed file links are bearer credentials: never write them to logs.
+          url: req.url.replace(/(\/files\/content\/)[^/?#]+/, '$1[redacted]'),
         }),
         res: (res: { statusCode: number }) => ({ statusCode: res.statusCode }),
       },
@@ -69,6 +70,8 @@ export function createApp(): Express {
 
   // Future webhook routes (Stripe, SES) mount here, BEFORE the JSON parser, to keep the raw body.
 
+  // CSV imports post up to 5,000 mapped rows; everything else stays at 100 KB.
+  app.use('/v1/imports', express.json({ limit: '6mb', strict: true }));
   app.use(express.json({ limit: '100kb', strict: true }));
   app.use(cookieParser());
   app.use(rejectDangerousPayloads);

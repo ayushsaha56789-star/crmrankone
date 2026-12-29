@@ -3,6 +3,7 @@ import { Check, Sparkles } from 'lucide-react';
 import { motion } from 'motion/react';
 import { Button } from '@/components/ui/button';
 import { Dialog } from '@/components/ui/dialog';
+import { formatBytes } from '@/features/files/utils';
 import { useAuth } from '@/lib/auth-store';
 import { useUpgrade } from '@/lib/upgrade-store';
 import { cn } from '@/lib/utils';
@@ -10,7 +11,7 @@ import { cn } from '@/lib/utils';
 const FEATURE_LABELS: Record<string, string> = {
   customRoles: 'Custom roles',
   teams: 'Teams',
-  importLeads: 'Lead import',
+  dataImport: 'Data import',
   emailCampaigns: 'Email campaigns',
   integrations: 'Integrations',
   aiAssist: 'AI assist',
@@ -20,9 +21,11 @@ const LIMIT_LABELS: Record<string, string> = {
   maxUsers: 'members',
   maxLeads: 'leads',
   maxCustomRoles: 'custom roles',
+  maxStorageMb: 'file storage',
 };
 
 const fmtLimit = (n: number | null) => (n === null ? 'Unlimited' : n.toLocaleString());
+const fmtStorage = (mb: number | null) => (mb === null ? 'Unlimited' : formatBytes(mb * 1024 * 1024));
 
 /** Global dialog shown for any 402 (plan limit or feature not in plan). */
 export function UpgradeDialog() {
@@ -33,8 +36,14 @@ export function UpgradeDialog() {
   const details = error?.details ?? {};
   const feature =
     typeof details.feature === 'string' ? (FEATURE_LABELS[details.feature] ?? details.feature) : null;
-  // `details.limit` may be the limit key ("maxUsers") or the numeric cap; handle both.
-  const limitKey = typeof details.limit === 'string' ? details.limit : null;
+  // The limit key ("maxUsers") is in `details.resource`, or in `details.limit` on older responses
+  // where `limit` can also be the numeric cap; handle all of them.
+  const limitKey =
+    typeof details.resource === 'string'
+      ? details.resource
+      : typeof details.limit === 'string'
+        ? details.limit
+        : null;
   const limitValue = typeof details.limit === 'number' ? details.limit : null;
 
   const headline =
@@ -98,6 +107,10 @@ export function UpgradeDialog() {
                 </li>
                 <li className="flex items-center gap-1.5">
                   <Check className="size-3.5 text-success" /> {fmtLimit(plan.limits.maxLeads)} leads
+                </li>
+                <li className="flex items-center gap-1.5">
+                  <Check className="size-3.5 text-success" /> {fmtStorage(plan.limits.maxStorageMb)} file
+                  storage
                 </li>
                 {Object.entries(plan.limits.features)
                   .filter(([, on]) => on)

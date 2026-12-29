@@ -1,6 +1,6 @@
 # RankOne CRM
 
-A multi-tenant B2B sales CRM: capture leads and companies, qualify them, follow up with tasks and notes, and close, with a fast, animated web app and a security-first API.
+A multi-tenant B2B sales CRM: capture leads, companies and contacts, qualify them, follow up with tasks, notes and files, and close, with a fast, animated web app and a security-first API. Find anything with ⌘K, bring data in and out with CSV, and save the views you use every day.
 
 > Built in phases. See [ROADMAP.md](ROADMAP.md) for what's done and what's next.
 
@@ -20,19 +20,19 @@ npm install                 # installs every workspace (downloads a local MongoD
 cp backend/.env.example backend/.env   # then set JWT_ACCESS_SECRET (32+ random chars)
 
 npm run db                  # terminal 1: local MongoDB on 127.0.0.1:27017, data in backend/.data
-npm run seed -w backend     # once: demo workspace (leads, companies, tasks, notes)
+npm run seed -w backend     # once: demo workspace (leads, companies, contacts, tasks, notes, files)
 npm run dev                 # terminal 2: API on :4000 + web on :5173
 ```
 
 Open http://localhost:5173 and sign in with **demo@rankone.dev / Demo-pass-2026**, or create your own workspace.
 
-Without SMTP configured, emails (verification, password reset, invites) are printed in the API terminal, so you can click the links from there.
+Without SMTP configured, emails (verification, password reset, invites) are printed in the API terminal, so you can click the links from there. Uploaded files are stored in `backend/.data/uploads` (set `FILE_STORAGE=s3` to use a bucket; see `backend/.env.example`).
 
 ### With Docker
 
 ```bash
 cp .env.example .env        # set JWT_ACCESS_SECRET and ENCRYPTION_KEY
-docker compose up --build   # web on http://localhost:8080, captured emails on http://localhost:8025
+docker compose up --build   # web on http://localhost:8080, captured emails on http://localhost:8025 (uploads in the `uploads` volume)
 ```
 
 ## Scripts

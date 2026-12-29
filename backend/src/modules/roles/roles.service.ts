@@ -7,6 +7,7 @@ import {
   type roleUpdateSchema,
   type RoleDTO,
 } from '@rankone/shared';
+import { runAsSystem } from '../../lib/context.js';
 import { ApiError } from '../../lib/errors.js';
 import { assertFeature, assertWithinLimit } from '../../lib/plan.js';
 import { audit } from '../audit/audit.service.js';
@@ -32,6 +33,42 @@ export async function seedSystemRoles(): Promise<RoleDoc[]> {
       isSystem: true,
     })),
   );
+}
+
+/**
+ * Brings the built-in roles of every workspace in line with SYSTEM_ROLES, so
+ * permissions added in a release (e.g. contacts) reach existing workspaces.
+ * Built-in roles are read-only, so no customer change is overwritten. Runs at
+ * startup; idempotent. Cached principals pick the change up within a minute.
+ */
+export async function syncSystemRoles(): Promise<number> {
+  return runAsSystem(async () => {
+    let modified = 0;
+    for (const role of SYSTEM_ROLES) {
+      const result = await Role.updateMany(
+        {
+          isSystem: true,
+          key: role.key,
+          $or: [
+            { permissions: { $ne: role.permissions } },
+            { dataScope: { $ne: role.dataScope } },
+            { name: { $ne: role.name } },
+            { description: { $ne: role.description } },
+          ],
+        },
+        {
+          $set: {
+            permissions: role.permissions,
+            dataScope: role.dataScope,
+            name: role.name,
+            description: role.description,
+          },
+        },
+      );
+      modified += result.modifiedCount;
+    }
+    return modified;
+  });
 }
 
 /** Nobody can grant permissions they don't hold themselves (prevents privilege escalation). */

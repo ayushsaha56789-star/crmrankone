@@ -8,7 +8,10 @@ export type PopulatedCompany = Omit<CompanyDoc, 'ownerId' | 'createdBy'> & {
   createdBy: unknown;
 };
 
-export function toCompanyDTO(company: PopulatedCompany, leadCount: number): CompanyDTO {
+export function toCompanyDTO(
+  company: PopulatedCompany,
+  counts: { leads: number; contacts: number },
+): CompanyDTO {
   return {
     id: String(company._id),
     name: company.name,
@@ -25,7 +28,8 @@ export function toCompanyDTO(company: PopulatedCompany, leadCount: number): Comp
     description: company.description ?? null,
     tags: company.tags ?? [],
     owner: toUserRef(company.ownerId),
-    leadCount,
+    leadCount: counts.leads,
+    contactCount: counts.contacts,
     lastActivityAt: company.lastActivityAt ? company.lastActivityAt.toISOString() : null,
     createdBy: toUserRef(company.createdBy),
     createdAt: company.createdAt.toISOString(),

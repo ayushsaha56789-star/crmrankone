@@ -1,15 +1,17 @@
-import type { CompanyDTO, LeadDTO, Paginated, RelatedRef } from '@rankone/shared';
+import { RELATED_TYPE_LABELS, type LeadDTO, type Paginated, type RelatedRef } from '@rankone/shared';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
-import { Building2, Search, UserRound, X } from 'lucide-react';
+import { Search, X } from 'lucide-react';
 import { useState } from 'react';
 import { Avatar } from '@/components/ui/avatar';
 import { Button } from '@/components/ui/button';
 import { Combobox, type ComboGroup } from '@/components/ui/combobox';
 import { useCompanySearch } from '@/features/companies/api';
 import { CompanyLogo } from '@/features/companies/CompanyLogo';
+import { useContactSearch } from '@/features/contacts/api';
 import { useDebounce } from '@/hooks/useDebounce';
 import { usePermission } from '@/hooks/usePermission';
 import { api } from '@/lib/client';
+import { RELATED_ICONS } from '@/lib/related';
 
 function useLeadSearch(q: string, enabled: boolean) {
   return useQuery({
@@ -26,7 +28,13 @@ function useLeadSearch(q: string, enabled: boolean) {
   });
 }
 
-/** Picks the lead or company a task belongs to. Only searches record types the role can see. */
+/** "leads, companies and contacts" for the types the role can search. */
+function joinNouns(nouns: string[]): string {
+  if (nouns.length <= 1) return nouns[0] ?? '';
+  return `${nouns.slice(0, -1).join(', ')} and ${nouns[nouns.length - 1]}`;
+}
+
+/** Picks the lead, company or contact a task belongs to. Only searches record types the role can see. */
 export function RelatedRecordPicker({
   id,
   value,
@@ -40,27 +48,29 @@ export function RelatedRecordPicker({
 }) {
   const canLeads = usePermission('leads:view');
   const canCompanies = usePermission('companies:view');
+  const canContacts = usePermission('contacts:view');
   const [text, setText] = useState('');
   const [focused, setFocused] = useState(false);
   const q = useDebounce(text.trim(), 200);
   const active = value === null && focused;
   const leads = useLeadSearch(q, active && canLeads);
   const companies = useCompanySearch(q, active && canCompanies);
+  const contacts = useContactSearch(q, active && canContacts);
 
-  if (!canLeads && !canCompanies) {
-    return <p className="text-sm text-fg-subtle">Your role can't link tasks to leads or companies.</p>;
+  if (!canLeads && !canCompanies && !canContacts) {
+    return <p className="text-sm text-fg-subtle">Your role can't link tasks to records.</p>;
   }
 
   if (value) {
     return (
       <div className="flex h-9 items-center gap-2 rounded-lg border border-border bg-surface-2/60 pr-1 pl-2 text-sm">
-        {value.type === 'lead' ? (
-          <Avatar name={value.label} size="xs" />
-        ) : (
+        {value.type === 'company' ? (
           <CompanyLogo name={value.label} size="xs" />
+        ) : (
+          <Avatar name={value.label} size="xs" />
         )}
         <span className="min-w-0 flex-1 truncate">{value.label}</span>
-        <span className="text-xs text-fg-subtle">{value.type === 'lead' ? 'Lead' : 'Company'}</span>
+        <span className="text-xs text-fg-subtle">{RELATED_TYPE_LABELS[value.type]}</span>
         <Button variant="ghost" size="icon-xs" aria-label="Remove link" onClick={() => onChange(null)}>
           <X className="size-3.5" />
         </Button>
@@ -77,33 +87,53 @@ export function RelatedRecordPicker({
     {
       key: 'leads',
       heading: 'Leads',
-      options: (leads.data?.results ?? []).map((l) => ({
-        key: `lead-${l.id}`,
-        label: l.fullName,
-        description: l.companyName ?? l.email ?? undefined,
-        icon: <Avatar name={l.fullName} size="sm" />,
-        onSelect: () => pick({ type: 'lead', id: l.id, label: l.fullName }),
-      })),
+      options: canLeads
+        ? (leads.data?.results ?? []).map((l) => ({
+            key: `lead-${l.id}`,
+            label: l.fullName,
+            description: l.companyName ?? l.email ?? undefined,
+            icon: <Avatar name={l.fullName} size="sm" />,
+            onSelect: () => pick({ type: 'lead', id: l.id, label: l.fullName }),
+          }))
+        : [],
+    },
+    {
+      key: 'contacts',
+      heading: 'Contacts',
+      options: canContacts
+        ? (contacts.data?.results ?? []).map((c) => ({
+            key: `contact-${c.id}`,
+            label: c.fullName,
+            description: [c.jobTitle, c.company?.name].filter(Boolean).join(' · ') || c.email || undefined,
+            icon: <Avatar name={c.fullName} size="sm" />,
+            onSelect: () => pick({ type: 'contact', id: c.id, label: c.fullName }),
+          }))
+        : [],
     },
     {
       key: 'companies',
       heading: 'Companies',
-      options: (companies.data?.results ?? []).map((c: CompanyDTO) => ({
-        key: `company-${c.id}`,
-        label: c.name,
-        description: c.domain ?? c.industry ?? undefined,
-        icon: <CompanyLogo name={c.name} size="sm" />,
-        onSelect: () => pick({ type: 'company', id: c.id, label: c.name }),
-      })),
+      options: canCompanies
+        ? (companies.data?.results ?? []).map((c) => ({
+            key: `company-${c.id}`,
+            label: c.name,
+            description: c.domain ?? c.industry ?? undefined,
+            icon: <CompanyLogo name={c.name} size="sm" />,
+            onSelect: () => pick({ type: 'company', id: c.id, label: c.name }),
+          }))
+        : [],
     },
   ];
 
-  const placeholder =
-    canLeads && canCompanies
-      ? 'Search leads and companies…'
-      : canLeads
-        ? 'Search leads…'
-        : 'Search companies…';
+  const searchable = [canLeads && 'leads', canCompanies && 'companies', canContacts && 'contacts'].filter(
+    (n): n is string => Boolean(n),
+  );
+  const only = searchable.length === 1;
+  const OnlyIcon = canLeads
+    ? RELATED_ICONS.lead
+    : canCompanies
+      ? RELATED_ICONS.company
+      : RELATED_ICONS.contact;
 
   return (
     <div onFocus={() => setFocused(true)}>
@@ -112,12 +142,10 @@ export function RelatedRecordPicker({
         value={text}
         onValueChange={setText}
         groups={groups}
-        loading={leads.isFetching || companies.isFetching}
-        placeholder={placeholder}
+        loading={leads.isFetching || companies.isFetching || contacts.isFetching}
+        placeholder={`Search ${joinNouns(searchable)}…`}
         invalid={invalid}
-        leftIcon={
-          canLeads && !canCompanies ? <UserRound /> : !canLeads && canCompanies ? <Building2 /> : <Search />
-        }
+        leftIcon={only ? <OnlyIcon /> : <Search />}
         emptyText={q ? `Nothing matches “${q}”` : 'Start typing to search'}
       />
     </div>
