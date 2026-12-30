@@ -135,6 +135,13 @@ export const router = createBrowserRouter([
                     ),
                   },
                   {
+                    path: 'fields',
+                    lazy: page(
+                      () => import('@/features/settings/CustomFieldsPage').then((m) => m.CustomFieldsPage),
+                      'settings:manage',
+                    ),
+                  },
+                  {
                     path: 'members',
                     lazy: page(
                       () => import('@/features/settings/MembersPage').then((m) => m.MembersPage),

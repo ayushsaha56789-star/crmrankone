@@ -21,6 +21,7 @@ const LIMIT_LABELS: Record<string, string> = {
   maxUsers: 'members',
   maxLeads: 'leads',
   maxCustomRoles: 'custom roles',
+  maxCustomFields: 'custom fields per record type',
   maxStorageMb: 'file storage',
 };
 

@@ -12,6 +12,7 @@ import {
   type NoteDTO,
   type RoleDTO,
   type TaskDTO,
+  type CustomFieldDTO,
 } from '@rankone/shared';
 import { act, cleanup, render, screen } from '@testing-library/react';
 import { MotionGlobalConfig } from 'motion/react';
@@ -86,6 +87,7 @@ const company: CompanyDTO = {
   leadCount: 1,
   contactCount: 1,
   lastActivityAt: now,
+  customFields: { renewal: '2027-01-15' },
   createdBy: userRef,
   createdAt: now,
   updatedAt: now,
@@ -113,6 +115,7 @@ const lead: LeadDTO = {
   description: 'Compiler pioneer',
   rank: 0,
   lastActivityAt: now,
+  customFields: { tier: 'gold', budget: 50000 },
   createdBy: { id: user.id, fullName: user.fullName, email: user.email },
   createdAt: now,
   updatedAt: now,
@@ -135,6 +138,7 @@ const contact: ContactDTO = {
   tags: ['champion'],
   owner: userRef,
   lastActivityAt: now,
+  customFields: { newsletter: true },
   createdBy: userRef,
   createdAt: now,
   updatedAt: now,
@@ -219,6 +223,54 @@ const note: NoteDTO = {
   canEdit: true,
   canDelete: true,
 };
+const fieldBase = { options: [], required: false, helpText: null, createdAt: now, updatedAt: now };
+const customFields: CustomFieldDTO[] = [
+  {
+    ...fieldBase,
+    id: 'c1'.padEnd(24, 'f'),
+    resource: 'leads',
+    key: 'tier',
+    label: 'Tier',
+    type: 'select',
+    options: [
+      { key: 'gold', label: 'Gold', color: '#f59e0b' },
+      { key: 'silver', label: 'Silver', color: '#64748b' },
+    ],
+    showInList: true,
+    order: 0,
+  },
+  {
+    ...fieldBase,
+    id: 'c2'.padEnd(24, 'f'),
+    resource: 'leads',
+    key: 'budget',
+    label: 'Budget',
+    type: 'currency',
+    helpText: 'Annual budget for the project',
+    showInList: false,
+    order: 1,
+  },
+  {
+    ...fieldBase,
+    id: 'c3'.padEnd(24, 'f'),
+    resource: 'companies',
+    key: 'renewal',
+    label: 'Renewal date',
+    type: 'date',
+    showInList: true,
+    order: 0,
+  },
+  {
+    ...fieldBase,
+    id: 'c4'.padEnd(24, 'f'),
+    resource: 'contacts',
+    key: 'newsletter',
+    label: 'Newsletter',
+    type: 'checkbox',
+    showInList: true,
+    order: 0,
+  },
+];
 const page = <T,>(results: T[]) => ({
   results,
   page: 1,
@@ -296,6 +348,11 @@ function respond(path: string): unknown {
         current: true,
       },
     ];
+  if (path === '/v1/custom-fields') return customFields;
+  if (path.startsWith('/v1/custom-fields/') && path.endsWith('/usage'))
+    return { records: 1, options: { gold: 1 } };
+  const layout = /^\/v1\/list-layouts\/(leads|companies|contacts)$/.exec(path);
+  if (layout) return { resource: layout[1], columns: null, updatedAt: null };
   if (path === '/v1/audit-logs')
     return {
       results: [
@@ -365,6 +422,12 @@ describe('app smoke', () => {
     };
 
     await visit('/leads', 'Grace Hopper');
+    // Custom fields marked "show in list" are default columns, rendered with their values.
+    expect(await screen.findByRole('columnheader', { name: 'Tier' })).toBeTruthy();
+    expect(screen.getAllByText('Gold')).not.toHaveLength(0);
+    expect(screen.queryByRole('columnheader', { name: 'Budget' })).toBeNull();
+    expect(screen.getByRole('button', { name: /^Columns/ })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Custom field' })).toBeTruthy();
     await visit('/leads?view=board', 'Drop leads here');
     await visit(`/leads/${lead.id}`, 'Compiler pioneer');
     await visit(`/leads/${lead.id}?tab=activity`, /created/);
@@ -372,12 +435,14 @@ describe('app smoke', () => {
     await visit(`/leads/${lead.id}?tab=notes`, 'email');
     expect(document.querySelector('img')).toBeNull(); // note HTML is sanitised before rendering
     await visit('/companies', 'initech.test');
+    expect(await screen.findByRole('columnheader', { name: /Renewal date/ })).toBeTruthy();
     await visit(`/companies/${company.id}`, 'Makes TPS report software');
     await visit(`/companies/${company.id}?tab=people`, 'Grace Hopper');
     expect(screen.getAllByText('Katherine Johnson')).not.toHaveLength(0);
     await visit(`/companies/${company.id}?tab=files`, 'Pilot proposal.pdf');
     await visit(`/companies/${company.id}?tab=activity`, /added the company/);
     await visit('/contacts', 'Katherine Johnson');
+    expect(await screen.findByRole('columnheader', { name: /Newsletter/ })).toBeTruthy();
     await visit(`/contacts/${contact.id}`, 'Computes orbital trajectories by hand');
     await visit(`/contacts/${contact.id}?tab=files`, 'Pilot proposal.pdf');
     await visit(`/contacts/${contact.id}?tab=activity`, /uploaded/);
@@ -390,6 +455,7 @@ describe('app smoke', () => {
     await visit('/settings/teams', 'No teams yet');
     await visit('/settings/workspace', 'Lead statuses');
     expect(await screen.findByText(/of 1\sGB used/)).toBeTruthy();
+    await visit('/settings/fields', 'budget');
     await visit('/settings/audit', 'auth.login');
     await visit('/nope', 'This page took a wrong turn');
 

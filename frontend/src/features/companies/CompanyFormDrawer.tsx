@@ -5,9 +5,10 @@ import {
   COMPANY_SIZES,
   companyCreateSchema,
   type CompanyDTO,
+  type CustomFieldDTO,
 } from '@rankone/shared';
 import { Globe, Link as LinkIcon, Phone } from 'lucide-react';
-import { useEffect, useId } from 'react';
+import { useEffect, useId, useMemo } from 'react';
 import { Controller, useForm } from 'react-hook-form';
 import { useNavigate } from 'react-router';
 import { toast } from 'sonner';
@@ -16,6 +17,14 @@ import { Button } from '@/components/ui/button';
 import { Drawer } from '@/components/ui/dialog';
 import { Field } from '@/components/ui/field';
 import { Input, NativeSelect, Textarea } from '@/components/ui/input';
+import { useCustomFieldList } from '@/features/custom-fields/api';
+import { CustomFieldsFormSection } from '@/features/custom-fields/CustomFieldsFormSection';
+import {
+  customFieldDefaults,
+  customFieldErrorNames,
+  omitEmptyCustomFields,
+  withCustomFields,
+} from '@/features/custom-fields/form';
 import { TagInput } from '@/features/leads/TagInput';
 import { useCurrency } from '@/features/leads/hooks';
 import { useOwnerOptions } from '@/features/settings/api';
@@ -45,7 +54,12 @@ const FIELDS = [
   'ownerId',
 ] as const;
 
-function toDefaults(company: CompanyDTO | null, name: string, meId: string | undefined): FormInput {
+function toDefaults(
+  company: CompanyDTO | null,
+  name: string,
+  meId: string | undefined,
+  customFields: readonly CustomFieldDTO[] = [],
+): FormInput {
   return {
     name: company?.name ?? name,
     domain: company?.domain ?? '',
@@ -61,6 +75,7 @@ function toDefaults(company: CompanyDTO | null, name: string, meId: string | und
     description: company?.description ?? '',
     tags: company?.tags ?? [],
     ownerId: company ? (company.owner?.id ?? null) : (meId ?? null),
+    customFields: customFieldDefaults(customFields, company?.customFields),
   };
 }
 
@@ -81,6 +96,17 @@ export function CompanyFormDrawer() {
   const create = useCreateCompany();
   const update = useUpdateCompany();
   const editing = company !== null;
+  const customFields = useCustomFieldList('companies');
+  const resolver = useMemo(
+    () =>
+      withCustomFields(
+        zodResolver(companyCreateSchema),
+        customFields,
+        company ? 'update' : 'create',
+        company?.customFields,
+      ),
+    [customFields, company],
+  );
 
   const {
     register,
@@ -90,23 +116,24 @@ export function CompanyFormDrawer() {
     setError,
     formState: { errors, isDirty },
   } = useForm<FormInput, unknown, FormOutput>({
-    resolver: zodResolver(companyCreateSchema),
+    resolver,
     defaultValues: toDefaults(null, '', meId),
   });
 
   useEffect(() => {
-    if (open) reset(toDefaults(company, initialName, meId));
-  }, [open, company, initialName, meId, reset]);
+    if (open) reset(toDefaults(company, initialName, meId, customFields));
+  }, [open, company, initialName, meId, customFields, reset]);
 
   const submitting = create.isPending || update.isPending;
 
   const onSubmit = handleSubmit(async (values) => {
+    const body = omitEmptyCustomFields({ ...values });
     try {
       if (company) {
-        await update.mutateAsync({ id: company.id, body: values });
+        await update.mutateAsync({ id: company.id, body });
         toast.success('Company updated');
       } else {
-        const created = await create.mutateAsync(values);
+        const created = await create.mutateAsync(body);
         toast.success(`${created.name} added`, {
           action: { label: 'Open', onClick: () => navigate(`/companies/${created.id}`) },
         });
@@ -117,7 +144,7 @@ export function CompanyFormDrawer() {
         setError('domain', { type: 'server', message: 'Another company already uses this domain' });
         return;
       }
-      handleFormError(error, setError, FIELDS);
+      handleFormError(error, setError, [...FIELDS, ...customFieldErrorNames(customFields)]);
     }
   });
 
@@ -252,6 +279,8 @@ export function CompanyFormDrawer() {
             </Field>
           </div>
         </section>
+
+        <CustomFieldsFormSection fields={customFields} control={control} errors={errors} idPrefix="company" />
 
         <section className="space-y-4">
           <h3 className="text-xs font-semibold tracking-wide text-fg-subtle uppercase">Ownership</h3>

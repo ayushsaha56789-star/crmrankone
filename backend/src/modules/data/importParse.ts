@@ -7,11 +7,17 @@ import {
   contactCreateSchema,
   contactUpdateSchema,
   IMPORT_FIELDS,
+  importCfField,
+  importCfKeyOf,
   LEAD_SOURCE_LABELS,
   LEAD_SOURCES,
   leadCreateSchema,
   leadUpdateSchema,
+  validateCustomFields,
   type CompanySize,
+  type CustomFieldDTO,
+  type CustomFieldShape,
+  type CustomFieldValue,
   type DataResource,
   type LeadSource,
   type LeadStatusDef,
@@ -41,6 +47,8 @@ export interface ParseContext {
   leadStatuses: LeadStatusDef[];
   /** Tags added to every row. */
   extraTags: string[];
+  /** The resource's custom fields; CSV columns map to them as `cf.<key>`. */
+  customFields: CustomFieldDTO[];
 }
 
 const FIELD_KEYS: Record<DataResource, Set<string>> = {
@@ -49,11 +57,19 @@ const FIELD_KEYS: Record<DataResource, Set<string>> = {
   contacts: new Set(IMPORT_FIELDS.contacts.map((f) => f.key)),
 };
 
-/** Keys in the submitted rows that aren't import fields for this resource. */
-export function unknownFields(resource: DataResource, rows: Record<string, string>[]): string[] {
+/** Keys in the submitted rows that aren't import fields (or `cf:<key>` custom fields) for this resource. */
+export function unknownFields(
+  resource: DataResource,
+  rows: Record<string, string>[],
+  customKeys: ReadonlySet<string> = new Set(),
+): string[] {
   const unknown = new Set<string>();
-  for (const row of rows)
-    for (const key of Object.keys(row)) if (!FIELD_KEYS[resource].has(key)) unknown.add(key);
+  for (const row of rows) {
+    for (const key of Object.keys(row)) {
+      const custom = importCfKeyOf(key);
+      if (custom ? !customKeys.has(custom) : !FIELD_KEYS[resource].has(key)) unknown.add(key);
+    }
+  }
   return [...unknown];
 }
 
@@ -128,6 +144,89 @@ export function matchSource(raw: string): LeadSource | null {
   return LEAD_SOURCES.find((s) => s === key || LEAD_SOURCE_LABELS[s].toLowerCase() === label) ?? null;
 }
 
+const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
+
+function isoDate(year: number, month: number, day: number): string | null {
+  const date = new Date(Date.UTC(year, month - 1, day));
+  if (date.getUTCFullYear() !== year || date.getUTCMonth() !== month - 1 || date.getUTCDate() !== day) {
+    return null;
+  }
+  return date.toISOString().slice(0, 10);
+}
+
+/**
+ * "2026-03-12", "2026/03/12", "2026-03-12T09:00:00Z", "12 Mar 2026" or
+ * "March 12, 2026" -> "2026-03-12". Day/month-first numbers ("03/12/2026") are
+ * ambiguous between countries, so they're refused rather than guessed.
+ */
+export function parseDateCell(raw: string): string | null {
+  const text = raw.trim().toLowerCase();
+  const iso = /^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})(?:[t\s].*)?$/.exec(text);
+  if (iso) return isoDate(Number(iso[1]), Number(iso[2]), Number(iso[3]));
+  const month = (name: string) => MONTHS.indexOf(name.slice(0, 3)) + 1;
+  const dayFirst = /^(\d{1,2})(?:st|nd|rd|th)?[\s-]+([a-z]{3,9})\.?,?[\s-]+(\d{4})$/.exec(text);
+  if (dayFirst && month(dayFirst[2]!) > 0) {
+    return isoDate(Number(dayFirst[3]), month(dayFirst[2]!), Number(dayFirst[1]));
+  }
+  const monthFirst = /^([a-z]{3,9})\.?[\s-]+(\d{1,2})(?:st|nd|rd|th)?,?[\s-]+(\d{4})$/.exec(text);
+  if (monthFirst && month(monthFirst[1]!) > 0) {
+    return isoDate(Number(monthFirst[3]), month(monthFirst[1]!), Number(monthFirst[2]));
+  }
+  return null;
+}
+
+const TRUE_WORDS = new Set(['yes', 'y', 'true', '1', 'x', 'checked', 'on', '✓', '✔']);
+const FALSE_WORDS = new Set(['no', 'n', 'false', '0', 'unchecked', 'off', '-']);
+
+/** One CSV cell for a custom field -> its stored form, or a readable problem. */
+export function parseCustomCell(
+  def: Pick<CustomFieldShape, 'label' | 'type' | 'options'>,
+  raw: string,
+): { value: CustomFieldValue } | { error: string } {
+  const text = raw.trim();
+  const quoted = `"${text.slice(0, 40)}"`;
+  const option = (cell: string) => {
+    const wanted = cell.trim().toLowerCase();
+    return def.options.find((o) => o.key === wanted || o.label.toLowerCase() === wanted)?.key;
+  };
+  switch (def.type) {
+    case 'number':
+    case 'currency': {
+      const n = parseNumber(text);
+      return Number.isNaN(n) ? { error: `${quoted} isn't a number` } : { value: n };
+    }
+    case 'date': {
+      const date = parseDateCell(text);
+      return date ? { value: date } : { error: `${quoted} isn't a date (use YYYY-MM-DD)` };
+    }
+    case 'checkbox': {
+      const word = text.toLowerCase();
+      if (TRUE_WORDS.has(word)) return { value: true };
+      if (FALSE_WORDS.has(word)) return { value: false };
+      return { error: `${quoted} isn't yes or no` };
+    }
+    case 'select': {
+      const key = option(text);
+      return key ? { value: key } : { error: `${quoted} isn't an option of ${def.label}` };
+    }
+    case 'multiselect': {
+      const parts = text
+        .split(/[,;|]/)
+        .map((p) => p.trim())
+        .filter(Boolean);
+      const keys: string[] = [];
+      for (const part of parts) {
+        const key = option(part);
+        if (!key) return { error: `"${part.slice(0, 40)}" isn't an option of ${def.label}` };
+        if (!keys.includes(key)) keys.push(key);
+      }
+      return { value: keys };
+    }
+    default:
+      return { value: text };
+  }
+}
+
 /** Trims every cell and drops empty ones. */
 function clean(row: Record<string, string>): Record<string, string> {
   const out: Record<string, string> = {};
@@ -169,6 +268,16 @@ export function transformRow(
   const input: Record<string, unknown> = {};
   const tags = [...splitTags(row.tags), ...ctx.extraTags];
   if (tags.length) input.tags = tags;
+
+  const custom: Record<string, CustomFieldValue> = {};
+  for (const def of ctx.customFields) {
+    const cell = row[importCfField(def.key)];
+    if (cell === undefined) continue;
+    const parsed = parseCustomCell(def, cell);
+    if ('error' in parsed) issues.push({ field: importCfField(def.key), message: parsed.error });
+    else custom[def.key] = parsed.value;
+  }
+  if (Object.keys(custom).length) input.customFields = custom;
 
   const number = (field: string) => {
     const value = row[field];
@@ -249,11 +358,28 @@ export function validateRow(
   resource: DataResource,
   input: Record<string, unknown>,
   mode: 'create' | 'update',
+  customFields: readonly CustomFieldShape[] = [],
 ): { data: Record<string, unknown> | null; issues: FieldIssue[] } {
   const candidate =
     mode === 'create' && resource === 'leads' && !input.source ? { ...input, source: 'import' } : input;
   const result = SCHEMAS[resource][mode].safeParse(candidate);
-  if (result.success) return { data: result.data as Record<string, unknown>, issues: [] };
+  // Custom field values are checked against their definitions (required fields on new rows).
+  const custom = validateCustomFields(
+    customFields,
+    (candidate.customFields as Record<string, unknown> | undefined) ?? {},
+    mode,
+  );
+  const customIssues = Object.entries(custom.errors).map(([path, messages]) => ({
+    field: importCfField(path.slice('customFields.'.length)),
+    message: messages[0] ?? 'Invalid value',
+  }));
+  if (result.success && !customIssues.length) {
+    const data = result.data as Record<string, unknown>;
+    if (Object.keys(custom.values).length) data.customFields = custom.values;
+    else delete data.customFields;
+    return { data, issues: [] };
+  }
+  if (result.success) return { data: null, issues: customIssues };
   const issues = result.error.issues.map((issue) => {
     const field = issue.path.length ? String(issue.path[0]) : null;
     const missing = field && candidate[field] === undefined;
@@ -263,5 +389,5 @@ export function validateRow(
         : issue.message;
     return { field, message };
   });
-  return { data: null, issues };
+  return { data: null, issues: [...issues, ...customIssues] };
 }

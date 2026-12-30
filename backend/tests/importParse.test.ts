@@ -1,14 +1,17 @@
 import { describe, expect, it } from 'vitest';
-import { DEFAULT_LEAD_STATUSES, guessImportField } from '@rankone/shared';
+import { DEFAULT_LEAD_STATUSES, guessImportField, type CustomFieldDTO } from '@rankone/shared';
 import { csvCell } from '../src/modules/data/csv.js';
 import {
   matchSource,
   matchStatus,
   parseCompanySize,
+  parseCustomCell,
+  parseDateCell,
   parseNumber,
   splitName,
   splitTags,
   transformRow,
+  unknownFields,
   validateRow,
 } from '../src/modules/data/importParse.js';
 
@@ -68,6 +71,7 @@ describe('import parsing', () => {
       {
         leadStatuses: DEFAULT_LEAD_STATUSES,
         extraTags: [],
+        customFields: [],
       },
     );
     expect([...t.provided].sort()).toEqual(['email', 'firstName', 'fullName', 'lastName']);
@@ -118,5 +122,100 @@ describe('CSV cells', () => {
     expect(csvCell(new Date('2026-01-02T03:04:05.000Z'))).toBe('2026-01-02T03:04:05.000Z');
     expect(csvCell(null)).toBe('');
     expect(csvCell(Number.NaN)).toBe('');
+  });
+});
+
+const field = (over: Partial<CustomFieldDTO>): CustomFieldDTO => ({
+  id: 'f'.repeat(24),
+  resource: 'leads',
+  key: 'x',
+  label: 'X',
+  type: 'text',
+  options: [],
+  required: false,
+  helpText: null,
+  showInList: false,
+  order: 0,
+  createdAt: '',
+  updatedAt: '',
+  ...over,
+});
+const tier = field({
+  key: 'tier',
+  label: 'Tier',
+  type: 'select',
+  options: [
+    { key: 'gold', label: 'Gold', color: '#f59e0b' },
+    { key: 'silver', label: 'Silver plus', color: '#64748b' },
+  ],
+});
+const langs = field({
+  key: 'langs',
+  label: 'Languages',
+  type: 'multiselect',
+  options: [
+    { key: 'en', label: 'English', color: '#000000' },
+    { key: 'de', label: 'German', color: '#000000' },
+  ],
+});
+
+describe('custom field cells', () => {
+  it.each([
+    ['2026-03-12', '2026-03-12'],
+    ['2026/3/9', '2026-03-09'],
+    ['2026-03-12T23:30:00Z', '2026-03-12'],
+    ['12 Mar 2026', '2026-03-12'],
+    ['1st September 2026', '2026-09-01'],
+    ['March 12, 2026', '2026-03-12'],
+    ['Sept. 3 2026', '2026-09-03'],
+    ['2026-02-30', null],
+    ['03/12/2026', null],
+    ['12 Foo 2026', null],
+    ['soon', null],
+  ])('parses the date %s', (raw, expected) => {
+    expect(parseDateCell(raw)).toBe(expected);
+  });
+
+  it('parses each type', () => {
+    expect(parseCustomCell(field({ type: 'currency' }), '$1,200.50')).toEqual({ value: 1200.5 });
+    expect(parseCustomCell(field({ type: 'number', label: 'Seats' }), 'many')).toEqual({
+      error: '"many" isn\'t a number',
+    });
+    expect(parseCustomCell(field({ type: 'checkbox' }), 'Yes')).toEqual({ value: true });
+    expect(parseCustomCell(field({ type: 'checkbox' }), '0')).toEqual({ value: false });
+    expect(parseCustomCell(field({ type: 'checkbox' }), 'maybe')).toEqual({
+      error: '"maybe" isn\'t yes or no',
+    });
+    expect(parseCustomCell(tier, 'GOLD')).toEqual({ value: 'gold' });
+    expect(parseCustomCell(tier, 'silver plus')).toEqual({ value: 'silver' });
+    expect(parseCustomCell(tier, 'Bronze')).toEqual({ error: '"Bronze" isn\'t an option of Tier' });
+    expect(parseCustomCell(langs, 'English; german | english')).toEqual({ value: ['en', 'de'] });
+    expect(parseCustomCell(langs, 'English, Klingon')).toEqual({
+      error: '"Klingon" isn\'t an option of Languages',
+    });
+    expect(parseCustomCell(field({ type: 'url' }), ' acme.com ')).toEqual({ value: 'acme.com' });
+  });
+
+  it('accepts cf:<key> columns only for existing fields', () => {
+    const rows = [{ firstName: 'A', 'cf:tier': 'Gold', 'cf:gone': 'x', 'cf:$where': 'x', 'cf.tier': 'x' }];
+    expect(unknownFields('leads', rows, new Set(['tier']))).toEqual(['cf:gone', 'cf:$where', 'cf.tier']);
+  });
+
+  it('turns cf columns into customFields and checks them against the definitions', () => {
+    const budget = field({ key: 'budget', label: 'Budget', type: 'currency', required: true });
+    const ctx = { leadStatuses: DEFAULT_LEAD_STATUSES, extraTags: [], customFields: [tier, langs, budget] };
+    const t = transformRow('leads', { firstName: 'Ada', 'cf:tier': 'Gold', 'cf:langs': 'German' }, ctx);
+    expect(t.issues).toEqual([]);
+    expect(t.input.customFields).toEqual({ tier: 'gold', langs: ['de'] });
+    // A new record needs the required Budget; an update of an existing one doesn't.
+    expect(validateRow('leads', t.input, 'create', ctx.customFields).issues).toEqual([
+      { field: 'cf:budget', message: 'Budget is required' },
+    ]);
+    expect(validateRow('leads', t.input, 'update', ctx.customFields).data?.customFields).toEqual({
+      tier: 'gold',
+      langs: ['de'],
+    });
+    const bad = transformRow('leads', { firstName: 'Ada', 'cf:tier': 'Bronze' }, ctx);
+    expect(bad.issues).toEqual([{ field: 'cf:tier', message: '"Bronze" isn\'t an option of Tier' }]);
   });
 });

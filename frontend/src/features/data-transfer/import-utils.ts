@@ -3,13 +3,35 @@ import {
   guessImportField,
   IMPORT_FIELDS,
   IMPORT_REQUIRED,
+  importCfField,
+  importCfKeyOf,
+  type CustomFieldDTO,
   type DataResource,
   type ImportFieldDef,
   type Permission,
 } from '@rankone/shared';
 
-/** The field each CSV column maps to (by column index), or null for "Don't import". */
+/**
+ * The field each CSV column maps to (by column index), or null for "Don't import".
+ * Custom fields are `cf:<key>` (importCfField), the key the import API takes.
+ */
 export type ColumnMapping = (string | null)[];
+
+/** The parts of a custom field definition the import mapping needs. */
+export type ImportCustomField = Pick<
+  CustomFieldDTO,
+  'key' | 'label' | 'type' | 'options' | 'required' | 'resource' | 'order'
+>;
+
+/** A field a column can be imported as, built-in or custom. */
+export interface ImportFieldChoice {
+  key: string;
+  label: string;
+  hint?: string;
+  custom: boolean;
+  /** Custom fields new records must have. */
+  required: boolean;
+}
 
 export const DATA_PERMISSIONS: Record<DataResource, { import: Permission; export: Permission }> = {
   leads: { import: 'leads:import', export: 'leads:export' },
@@ -33,20 +55,103 @@ export function importFields(resource: DataResource): readonly ImportFieldDef[] 
   return IMPORT_FIELDS[resource] as readonly ImportFieldDef[];
 }
 
-export function fieldLabel(resource: DataResource, key: string | null): string {
+const ownFields = (resource: DataResource, fields: readonly ImportCustomField[]) =>
+  fields.filter((f) => f.resource === resource).sort((a, b) => a.order - b.order);
+
+/** How the API reads a custom field's cells, shown under the mapping dropdown. */
+export function customImportHint(field: Pick<ImportCustomField, 'type' | 'options'>): string | undefined {
+  switch (field.type) {
+    case 'number':
+      return 'A number, e.g. 1200.5';
+    case 'currency':
+      return 'An amount, e.g. 1,200.50 or $1,200.50';
+    case 'date':
+      return 'A date as YYYY-MM-DD';
+    case 'checkbox':
+      return 'yes / no, true / false or 1 / 0';
+    case 'select': {
+      const names = field.options.slice(0, 4).map((o) => o.label);
+      const more = field.options.length > names.length ? ', …' : '';
+      return names.length ? `One of: ${names.join(', ')}${more}` : undefined;
+    }
+    case 'multiselect':
+      return 'Options separated by , ; or |';
+    case 'url':
+      return 'A web address';
+    case 'email':
+      return 'An email address';
+    default:
+      return undefined;
+  }
+}
+
+/** The resource's custom fields as import targets (`cf:<key>`), in field order. */
+export function customImportFields(
+  resource: DataResource,
+  fields: readonly ImportCustomField[],
+): ImportFieldChoice[] {
+  return ownFields(resource, fields).map((f) => ({
+    key: importCfField(f.key),
+    label: f.label,
+    hint: customImportHint(f),
+    custom: true,
+    required: f.required,
+  }));
+}
+
+export function fieldLabel(
+  resource: DataResource,
+  key: string | null,
+  fields: readonly ImportCustomField[] = [],
+): string {
   if (!key) return 'Whole row';
+  const cf = importCfKeyOf(key);
+  if (cf) return fields.find((f) => f.key === cf && f.resource === resource)?.label ?? cf;
   return importFields(resource).find((f) => f.key === key)?.label ?? key;
 }
 
 export const columnName = (header: string, index: number) => header.trim() || `Column ${index + 1}`;
 
-/** Guesses a field for every column, in order; each field is used at most once. */
-export function autoMap(resource: DataResource, headers: readonly string[]): ColumnMapping {
+/** Header and label comparison that ignores case, spaces, punctuation and accents. */
+export function headerKey(value: string): string {
+  return value
+    .toLowerCase()
+    .normalize('NFKD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/^cf[.:]/, '')
+    .replace(/[^a-z0-9]/g, '');
+}
+
+/**
+ * Guesses a field for every column; each field is used at most once. Built-in
+ * fields are matched first (for every column), then the columns still free are
+ * matched to custom fields by label, then by key ("Renewal date",
+ * "renewal_date" and "RENEWAL-DATE" all find the "Renewal date" field).
+ */
+export function autoMap(
+  resource: DataResource,
+  headers: readonly string[],
+  fields: readonly ImportCustomField[] = [],
+): ColumnMapping {
   const used = new Set<string>();
-  return headers.map((header) => {
+  const mapping = headers.map((header) => {
     const key = guessImportField(resource, header, used);
     if (key) used.add(key);
     return key;
+  });
+  const own = ownFields(resource, fields);
+  if (!own.length) return mapping;
+  return mapping.map((key, i) => {
+    if (key) return key;
+    const wanted = headerKey(headers[i] ?? '');
+    if (!wanted) return null;
+    const free = own.filter((f) => !used.has(importCfField(f.key)));
+    const match =
+      free.find((f) => headerKey(f.label) === wanted) ?? free.find((f) => headerKey(f.key) === wanted);
+    if (!match) return null;
+    const token = importCfField(match.key);
+    used.add(token);
+    return token;
   });
 }
 
@@ -64,6 +169,22 @@ export function missingRequired(resource: DataResource, mapping: ColumnMapping):
   return IMPORT_REQUIRED[resource]
     .filter((group) => !group.some((key) => mapped.has(key)))
     .map((group) => group.map((key) => fieldLabel(resource, key)).join(' or '));
+}
+
+/**
+ * Required custom fields, each with whether a column is mapped to it. New
+ * records need a value; updates to existing ones don't, so these don't block
+ * the import the way the built-in requirements do.
+ */
+export function requiredCustomFields(
+  resource: DataResource,
+  mapping: ColumnMapping,
+  fields: readonly ImportCustomField[],
+): { key: string; label: string; mapped: boolean }[] {
+  const mapped = new Set(mapping);
+  return ownFields(resource, fields)
+    .filter((f) => f.required)
+    .map((f) => ({ key: importCfField(f.key), label: f.label, mapped: mapped.has(importCfField(f.key)) }));
 }
 
 /**
@@ -124,12 +245,19 @@ export const csvLine = (cells: readonly string[]) => cells.map(csvCell).join(','
 /**
  * Header row people can fill in. Labels map straight back to their fields, so
  * a filled-in template needs no manual mapping. "Full name" is left out: the
- * template has separate first and last name columns.
+ * template has separate first and last name columns. The workspace's custom
+ * fields come last, by label.
  */
-export function templateCsv(resource: DataResource): string {
-  const labels = importFields(resource)
-    .filter((f) => f.key !== 'fullName')
-    .map((f) => f.label);
+export function templateCsv(resource: DataResource, fields: readonly ImportCustomField[] = []): string {
+  const labels = [
+    ...importFields(resource)
+      .filter((f) => f.key !== 'fullName')
+      .map((f) => f.label),
+    // A label that reads as a built-in column would map there instead, so it's left out.
+    ...ownFields(resource, fields)
+      .filter((f) => guessImportField(resource, f.label) === null)
+      .map((f) => f.label),
+  ];
   return `${csvLine(labels)}\r\n`;
 }
 

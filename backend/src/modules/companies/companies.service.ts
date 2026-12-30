@@ -9,12 +9,19 @@ import type {
   Paginated,
 } from '@rankone/shared';
 import { ApiError } from '../../lib/errors.js';
-import { escapeRegex, parseSort } from '../../lib/http.js';
+import { escapeRegex } from '../../lib/http.js';
 import { deleteAttachedWork } from '../access/cascade.js';
 import { assertActiveMember } from '../access/related.js';
 import { and as andFilters, companyScope as scopeFor, contactScope, leadScope } from '../access/scope.js';
 import { listActivity, recordActivity } from '../activity/activity.service.js';
 import type { Principal } from '../auth/principal.js';
+import {
+  checkCustomFieldValues,
+  customFieldListFilter,
+  customFieldUpdate,
+  sortFor,
+  storedValues,
+} from '../customFields/values.js';
 import { Contact, type ContactDoc } from '../contacts/contact.model.js';
 import { Lead, type LeadDoc } from '../leads/lead.model.js';
 import { toCompanyDTO, type PopulatedCompany } from './company.mapper.js';
@@ -145,7 +152,11 @@ export async function companyListFilter(
   principal: Principal,
   query: Omit<CompanyListQuery, 'page' | 'limit'>,
 ): Promise<Filter> {
-  return and(await companyScope(principal), listFilters(query));
+  return and(
+    await companyScope(principal),
+    listFilters(query),
+    (await customFieldListFilter(principal.orgId, 'companies', query.cf)) as Filter,
+  );
 }
 
 export async function listCompanies(
@@ -156,7 +167,7 @@ export async function listCompanies(
   const [totalResults, companies] = await Promise.all([
     Company.countDocuments(filter),
     Company.find(filter)
-      .sort(parseSort(query.sortBy))
+      .sort(sortFor(query.sortBy))
       .skip((query.page - 1) * query.limit)
       .limit(query.limit)
       .populate(POPULATE)
@@ -201,11 +212,15 @@ export async function createCompany(principal: Principal, input: CompanyCreate):
   await assertActiveMember(input.ownerId, 'ownerId');
   const ownerId =
     input.ownerId !== undefined ? input.ownerId : principal.impersonating ? null : principal.userId;
+  const customFields = storedValues(
+    await checkCustomFieldValues(principal.orgId, 'companies', input.customFields, 'create'),
+  );
 
   let company;
   try {
     company = await Company.create({
       ...input,
+      customFields,
       domain: input.domain ?? domainFromWebsite(input.website),
       ownerId,
       createdBy: principal.userId,
@@ -234,8 +249,16 @@ export async function updateCompany(
   const company = await Company.findOne(and({ _id: id }, await companyScope(principal)));
   if (!company) throw ApiError.notFound('Company');
   if (input.ownerId !== undefined) await assertActiveMember(input.ownerId, 'ownerId');
+  const { customFields: customInput, ...fields } = input;
+  const customValues = await checkCustomFieldValues(
+    principal.orgId,
+    'companies',
+    customInput,
+    'update',
+    company.get('customFields'),
+  );
 
-  const patch: Record<string, unknown> = { ...input };
+  const patch: Record<string, unknown> = { ...fields };
   // A new website fills an empty domain, unless the caller set the domain explicitly.
   if (input.domain === undefined && input.website && !company.domain) {
     patch.domain = domainFromWebsite(input.website);
@@ -247,6 +270,8 @@ export async function updateCompany(
     const after = normalise(value);
     if (JSON.stringify(before) !== JSON.stringify(after)) changes[key] = { from: before, to: after };
   }
+  const custom = customFieldUpdate(company.get('customFields'), customValues);
+  Object.assign(changes, custom.changes);
   if (!Object.keys(changes).length) return getScoped(principal, id);
 
   company.set(patch);
@@ -257,6 +282,8 @@ export async function updateCompany(
     if (isDuplicateDomain(err)) throw duplicateDomain();
     throw err;
   }
+  // Custom fields go in their own key-by-key update (see customFieldUpdate).
+  if (custom.update) await Company.updateOne({ _id: company._id }, custom.update);
 
   // Linked leads mirror the company name (all of them, not just the caller's).
   if (changes.name) {

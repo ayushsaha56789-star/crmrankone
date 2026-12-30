@@ -1,7 +1,13 @@
 import { zodResolver } from '@hookform/resolvers/zod';
-import { LEAD_SOURCE_LABELS, LEAD_SOURCES, leadCreateSchema, type LeadDTO } from '@rankone/shared';
+import {
+  LEAD_SOURCE_LABELS,
+  LEAD_SOURCES,
+  leadCreateSchema,
+  type CustomFieldDTO,
+  type LeadDTO,
+} from '@rankone/shared';
 import { AtSign, Globe, Link as LinkIcon, Phone } from 'lucide-react';
-import { useEffect } from 'react';
+import { useEffect, useMemo } from 'react';
 import { Controller, useForm, useWatch } from 'react-hook-form';
 import { useNavigate } from 'react-router';
 import { toast } from 'sonner';
@@ -11,6 +17,14 @@ import { Drawer } from '@/components/ui/dialog';
 import { Field } from '@/components/ui/field';
 import { Input, NativeSelect, Textarea } from '@/components/ui/input';
 import { CompanyCombobox } from '@/features/companies/CompanyCombobox';
+import { useCustomFieldList } from '@/features/custom-fields/api';
+import { CustomFieldsFormSection } from '@/features/custom-fields/CustomFieldsFormSection';
+import {
+  customFieldDefaults,
+  customFieldErrorNames,
+  omitEmptyCustomFields,
+  withCustomFields,
+} from '@/features/custom-fields/form';
 import { useOwnerOptions } from '@/features/settings/api';
 import { usePermission } from '@/hooks/usePermission';
 import { useAuth } from '@/lib/auth-store';
@@ -48,6 +62,7 @@ function toDefaults(
   status: string,
   meId: string | undefined,
   prefill: LeadPrefill = {},
+  customFields: readonly CustomFieldDTO[] = [],
 ): FormInput {
   return {
     firstName: lead?.firstName ?? '',
@@ -67,6 +82,7 @@ function toDefaults(
     city: lead?.city ?? '',
     country: lead?.country ?? '',
     description: lead?.description ?? '',
+    customFields: customFieldDefaults(customFields, lead?.customFields),
   };
 }
 
@@ -80,9 +96,20 @@ export function LeadFormDrawer() {
   const create = useCreateLead();
   const update = useUpdateLead();
   const editing = lead !== null;
+  const customFields = useCustomFieldList('leads');
+  const resolver = useMemo(
+    () =>
+      withCustomFields(
+        zodResolver(leadCreateSchema),
+        customFields,
+        lead ? 'update' : 'create',
+        lead?.customFields,
+      ),
+    [customFields, lead],
+  );
 
   const form = useForm<FormInput, unknown, FormOutput>({
-    resolver: zodResolver(leadCreateSchema),
+    resolver,
     defaultValues: toDefaults(null, firstOpen, meId),
   });
   const {
@@ -100,15 +127,15 @@ export function LeadFormDrawer() {
   });
 
   useEffect(() => {
-    if (open) reset(toDefaults(lead, defaultStatus ?? firstOpen, meId, prefill));
-  }, [open, lead, defaultStatus, firstOpen, meId, prefill, reset]);
+    if (open) reset(toDefaults(lead, defaultStatus ?? firstOpen, meId, prefill, customFields));
+  }, [open, lead, defaultStatus, firstOpen, meId, prefill, customFields, reset]);
 
   const submitting = create.isPending || update.isPending;
 
   const onSubmit = handleSubmit(async (values) => {
     // Only send the company link when it changed: re-sending an unchanged link to a company
     // outside the caller's scope would be rejected, and roles without companies:view can't link.
-    const body: Record<string, unknown> = { ...values };
+    const body = omitEmptyCustomFields({ ...values });
     const unchangedLink = lead !== null && (values.companyId ?? null) === (lead.company?.id ?? null);
     if (!canSeeCompanies || unchangedLink) delete body.companyId;
     try {
@@ -123,7 +150,7 @@ export function LeadFormDrawer() {
       }
       close();
     } catch (error) {
-      handleFormError(error, setError, FIELDS);
+      handleFormError(error, setError, [...FIELDS, ...customFieldErrorNames(customFields)]);
     }
   });
 
@@ -309,6 +336,8 @@ export function LeadFormDrawer() {
             </Field>
           </div>
         </section>
+
+        <CustomFieldsFormSection fields={customFields} control={control} errors={errors} idPrefix="lead" />
 
         <section className="space-y-4">
           <h3 className="text-xs font-semibold tracking-wide text-fg-subtle uppercase">Notes</h3>

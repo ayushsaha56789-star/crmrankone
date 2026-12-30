@@ -21,6 +21,8 @@ import { audit } from '../audit/audit.service.js';
 import type { Principal } from '../auth/principal.js';
 import { Company } from '../companies/company.model.js';
 import { Contact } from '../contacts/contact.model.js';
+import { fieldsFor } from '../customFields/customFields.service.js';
+import { valuePath } from '../customFields/records.js';
 import { Lead } from '../leads/lead.model.js';
 import { defaultLeadStatus, ranksOnTop } from '../leads/leads.service.js';
 import { fullName } from '../users/user.mapper.js';
@@ -243,7 +245,8 @@ export async function runImport(
 ): Promise<ImportResult> {
   if (!principal.permissions.has(RESOURCE_ACCESS[resource].import)) throw ApiError.forbidden();
   assertFeature(principal.plan, 'dataImport');
-  const unknown = unknownFields(resource, body.rows);
+  const customFields = await fieldsFor(principal.orgId, resource);
+  const unknown = unknownFields(resource, body.rows, new Set(customFields.map((f) => f.key)));
   if (unknown.length) {
     throw ApiError.validation({
       rows: [`Unknown field${unknown.length > 1 ? 's' : ''}: ${unknown.slice(0, 5).join(', ')}`],
@@ -270,6 +273,7 @@ export async function runImport(
   const ctx = {
     leadStatuses: resource === 'leads' ? (await getOrgSettings(principal.orgId)).leadStatuses : [],
     extraTags: body.tags ?? [],
+    customFields,
   };
   const parsed: ParsedRow[] = [];
   body.rows.forEach((raw, i) => {
@@ -280,8 +284,9 @@ export async function runImport(
       // Report the row's other bad fields too, so it can be fixed in one pass. The update
       // schema checks formats without requiring fields the row may legitimately leave out.
       const reported = new Set(t.issues.map((x) => x.field));
-      for (const x of validateRow(resource, t.input, 'update').issues) {
-        if (x.field && x.field in t.input && !reported.has(x.field)) issue(i + 1, x.field, x.message);
+      for (const x of validateRow(resource, t.input, 'update', customFields).issues) {
+        const sent = x.field && (x.field in t.input || x.field.startsWith('cf:'));
+        if (sent && !reported.has(x.field)) issue(i + 1, x.field, x.message);
       }
       return;
     }
@@ -323,7 +328,7 @@ export async function runImport(
       );
       continue;
     }
-    const { data, issues } = validateRow(resource, r.input, match ? 'update' : 'create');
+    const { data, issues } = validateRow(resource, r.input, match ? 'update' : 'create', customFields);
     if (!data) {
       result.failed++;
       for (const x of issues) issue(r.row, x.field, x.message);
@@ -442,6 +447,11 @@ export async function runImport(
         const set: Data = { updatedBy: principal.userId, lastActivityAt: now };
         for (const [key, value] of Object.entries(u.data)) {
           if (key === 'tags' || key === 'email') continue;
+          // Only the custom fields in the file change; the record's others stay.
+          if (key === 'customFields' && value && typeof value === 'object') {
+            for (const [field, v] of Object.entries(value)) set[valuePath(field)] = v;
+            continue;
+          }
           if (key === 'companyId' || key === 'rank' || u.provided.has(key)) set[key] = value;
         }
         const update: Data = { $set: set };

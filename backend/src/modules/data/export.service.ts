@@ -3,6 +3,7 @@ import type { Request, Response } from 'express';
 import type { Cursor, QueryFilter } from 'mongoose';
 import {
   COMPANY_SIZE_LABELS,
+  customFieldText,
   EXPORT_MAX_ROWS,
   LEAD_SOURCE_LABELS,
   type CompanySize,
@@ -10,7 +11,6 @@ import {
   type LeadSource,
 } from '@rankone/shared';
 import { ApiError } from '../../lib/errors.js';
-import { parseSort } from '../../lib/http.js';
 import { zodFieldErrors } from '../../middleware/endpoint.js';
 import { audit } from '../audit/audit.service.js';
 import type { Principal } from '../auth/principal.js';
@@ -19,6 +19,8 @@ import { Company } from '../companies/company.model.js';
 import { CONTACT_POPULATE } from '../contacts/contact.mapper.js';
 import { Contact } from '../contacts/contact.model.js';
 import { contactListFilter } from '../contacts/contacts.service.js';
+import { fieldsFor } from '../customFields/customFields.service.js';
+import { sortFor } from '../customFields/values.js';
 import { LEAD_POPULATE } from '../leads/lead.mapper.js';
 import { Lead } from '../leads/lead.model.js';
 import { leadListFilter } from '../leads/leads.service.js';
@@ -43,8 +45,27 @@ const nameOf = (value: unknown) =>
   value && typeof value === 'object' && 'name' in value ? (value as { name: string }).name : null;
 const date = (value: unknown) => (value instanceof Date ? value.toISOString() : null);
 
-// Headers match the import aliases, so an export can be edited and imported back.
+/**
+ * Built-in columns, then one per custom field headed by its label (the import
+ * maps it back by label), so an export can be edited and imported again.
+ */
 async function columnsFor(principal: Principal, resource: DataResource): Promise<Column[]> {
+  const builtIn = await builtInColumns(principal, resource);
+  const taken = new Set(builtIn.map((c) => c.header.toLowerCase()));
+  const custom = (await fieldsFor(principal.orgId, resource)).map((def) => {
+    const header = taken.has(def.label.toLowerCase()) ? `${def.label} (custom)` : def.label;
+    taken.add(header.toLowerCase());
+    return {
+      header,
+      value: (r: Row) =>
+        customFieldText(def, (r.customFields as Record<string, unknown> | undefined)?.[def.key]),
+    };
+  });
+  return [...builtIn, ...custom];
+}
+
+// Headers match the import aliases, so an export can be edited and imported back.
+async function builtInColumns(principal: Principal, resource: DataResource): Promise<Column[]> {
   if (resource === 'leads') {
     const { leadStatuses } = await getOrgSettings(principal.orgId);
     const statusLabel = new Map(leadStatuses.map((s) => [s.key, s.label]));
@@ -121,7 +142,7 @@ async function openCursor(
   resource: DataResource,
   query: Record<string, unknown> & { sortBy: string },
 ): Promise<Cursor<Row>> {
-  const sort = parseSort(query.sortBy);
+  const sort = sortFor(query.sortBy);
   const options = { batchSize: 500 };
   if (resource === 'leads') {
     const filter = await leadListFilter(principal, query as never);

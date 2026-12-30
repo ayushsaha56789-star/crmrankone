@@ -45,6 +45,7 @@ import {
 import { Skeleton } from '@/components/ui/skeleton';
 import { Tabs, type TabItem } from '@/components/ui/tabs';
 import { CompanyLogo } from '@/features/companies/CompanyLogo';
+import { CustomFieldsCard } from '@/features/custom-fields/CustomFieldsCard';
 import { FilesPanel } from '@/features/files/FilesPanel';
 import { NotesPanel } from '@/features/notes/NotesPanel';
 import { useOwnerOptions } from '@/features/settings/api';
@@ -275,68 +276,78 @@ function Colleagues({ contact }: { contact: ContactDTO }) {
 }
 
 function OverviewTab({ contact: c }: { contact: ContactDTO }) {
+  const update = useUpdateContact();
+  const canManage = usePermission('contacts:manage');
   return (
     <div className="grid gap-6 lg:grid-cols-3">
-      <Card className="lg:col-span-2">
-        <CardHeader>
-          <CardTitle>Details</CardTitle>
-        </CardHeader>
-        <CardContent className="pt-2">
-          <motion.dl
-            variants={staggerContainer}
-            initial="hidden"
-            animate="show"
-            className="grid gap-x-8 sm:grid-cols-2"
-          >
-            <Detail icon={<AtSign />} label="Email">
-              {c.email && (
-                <a href={`mailto:${c.email}`} className="hover:text-primary">
-                  {c.email}
-                </a>
-              )}
-            </Detail>
-            <Detail icon={<Phone />} label="Phone">
-              {c.phone && (
-                <a href={`tel:${c.phone}`} className="hover:text-primary">
-                  {c.phone}
-                </a>
-              )}
-            </Detail>
-            <Detail icon={<Smartphone />} label="Mobile">
-              {c.mobile && (
-                <a href={`tel:${c.mobile}`} className="hover:text-primary">
-                  {c.mobile}
-                </a>
-              )}
-            </Detail>
-            <Detail icon={<LinkIcon />} label="LinkedIn">
-              {c.linkedinUrl && <ExternalAnchor href={c.linkedinUrl}>View profile</ExternalAnchor>}
-            </Detail>
-            <Detail icon={<Building2 />} label="Company">
-              {c.company && (
-                <Link to={`/companies/${c.company.id}`} className="hover:text-primary">
-                  {c.company.name}
-                </Link>
-              )}
-            </Detail>
-            <Detail icon={<Briefcase />} label="Job title">
-              {c.jobTitle}
-            </Detail>
-            <Detail icon={<Network />} label="Department">
-              {c.department}
-            </Detail>
-            <Detail icon={<MapPin />} label="Location">
-              {[c.city, c.country].filter(Boolean).join(', ') || null}
-            </Detail>
-          </motion.dl>
-          <div className="mt-4 border-t border-border pt-4">
-            <h4 className="text-xs font-medium text-fg-subtle">About</h4>
-            <p className="mt-1.5 text-sm leading-relaxed whitespace-pre-wrap text-fg">
-              {c.description ?? <span className="text-fg-subtle">Nothing written yet.</span>}
-            </p>
-          </div>
-        </CardContent>
-      </Card>
+      <div className="min-w-0 space-y-6 lg:col-span-2">
+        <Card>
+          <CardHeader>
+            <CardTitle>Details</CardTitle>
+          </CardHeader>
+          <CardContent className="pt-2">
+            <motion.dl
+              variants={staggerContainer}
+              initial="hidden"
+              animate="show"
+              className="grid gap-x-8 sm:grid-cols-2"
+            >
+              <Detail icon={<AtSign />} label="Email">
+                {c.email && (
+                  <a href={`mailto:${c.email}`} className="hover:text-primary">
+                    {c.email}
+                  </a>
+                )}
+              </Detail>
+              <Detail icon={<Phone />} label="Phone">
+                {c.phone && (
+                  <a href={`tel:${c.phone}`} className="hover:text-primary">
+                    {c.phone}
+                  </a>
+                )}
+              </Detail>
+              <Detail icon={<Smartphone />} label="Mobile">
+                {c.mobile && (
+                  <a href={`tel:${c.mobile}`} className="hover:text-primary">
+                    {c.mobile}
+                  </a>
+                )}
+              </Detail>
+              <Detail icon={<LinkIcon />} label="LinkedIn">
+                {c.linkedinUrl && <ExternalAnchor href={c.linkedinUrl}>View profile</ExternalAnchor>}
+              </Detail>
+              <Detail icon={<Building2 />} label="Company">
+                {c.company && (
+                  <Link to={`/companies/${c.company.id}`} className="hover:text-primary">
+                    {c.company.name}
+                  </Link>
+                )}
+              </Detail>
+              <Detail icon={<Briefcase />} label="Job title">
+                {c.jobTitle}
+              </Detail>
+              <Detail icon={<Network />} label="Department">
+                {c.department}
+              </Detail>
+              <Detail icon={<MapPin />} label="Location">
+                {[c.city, c.country].filter(Boolean).join(', ') || null}
+              </Detail>
+            </motion.dl>
+            <div className="mt-4 border-t border-border pt-4">
+              <h4 className="text-xs font-medium text-fg-subtle">About</h4>
+              <p className="mt-1.5 text-sm leading-relaxed whitespace-pre-wrap text-fg">
+                {c.description ?? <span className="text-fg-subtle">Nothing written yet.</span>}
+              </p>
+            </div>
+          </CardContent>
+        </Card>
+        <CustomFieldsCard
+          resource="contacts"
+          values={c.customFields}
+          canEdit={canManage}
+          onSave={(customFields) => update.mutateAsync({ id: c.id, body: { customFields } })}
+        />
+      </div>
 
       <div className="space-y-6">
         <Card>

@@ -1,6 +1,6 @@
 /**
  * Seeds a demo workspace with realistic leads, companies, contacts, tasks,
- * notes, files and saved views so the UI has something to show.
+ * notes, files, custom fields and saved views so the UI has something to show.
  *   npm run seed            -> demo@rankone.dev / Demo-pass-2026
  * Refuses to run in production.
  */
@@ -17,9 +17,11 @@ import { richTextToPlain, sanitizeRichText } from '../src/lib/richText.js';
 import { Activity } from '../src/modules/activity/activity.model.js';
 import { Company } from '../src/modules/companies/company.model.js';
 import { Contact, type ContactDoc } from '../src/modules/contacts/contact.model.js';
+import { CustomField } from '../src/modules/customFields/customField.model.js';
 import { StoredFile } from '../src/modules/files/file.model.js';
 import { storage } from '../src/modules/files/storage/index.js';
 import { Lead } from '../src/modules/leads/lead.model.js';
+import { ListLayout } from '../src/modules/listLayouts/listLayout.model.js';
 import { Note } from '../src/modules/notes/note.model.js';
 import { Organization } from '../src/modules/organizations/organization.model.js';
 import { Role } from '../src/modules/roles/role.model.js';
@@ -34,6 +36,7 @@ import {
   TASK_PRIORITIES,
   TASK_TYPES,
   type CompanySize,
+  type CustomFieldValues,
 } from '@rankone/shared';
 
 if (env.isProd) {
@@ -132,6 +135,13 @@ const contactTitles = [
   'IT Lead',
   'Office Manager',
 ];
+/** Drops empty values: records never store them. */
+const values = (entries: Record<string, CustomFieldValues[string] | null | undefined>): CustomFieldValues =>
+  Object.fromEntries(
+    Object.entries(entries).filter(([, v]) => v !== null && v !== undefined),
+  ) as CustomFieldValues;
+const isoDay = (ms: number) => new Date(ms).toISOString().slice(0, 10);
+
 const asciiEmail = (value: string) =>
   value
     .toLowerCase()
@@ -190,6 +200,8 @@ if (existing) {
       Contact.deleteMany({ orgId: existing.orgId }),
       StoredFile.deleteMany({ orgId: existing.orgId }),
       SavedView.deleteMany({ orgId: existing.orgId }),
+      CustomField.deleteMany({ orgId: existing.orgId }),
+      ListLayout.deleteMany({ orgId: existing.orgId }),
       Task.deleteMany({ orgId: existing.orgId }),
       Note.deleteMany({ orgId: existing.orgId }),
       Activity.deleteMany({ orgId: existing.orgId }),
@@ -241,6 +253,62 @@ await runInTenant(org.id, async () => {
   const now = Date.now();
   const DAY = 86_400_000;
 
+  // Custom fields: a few per record type, so forms, columns, filters and imports have something to use.
+  const option = (key: string, label: string, color: string) => ({ key, label, color });
+  await CustomField.insertMany(
+    [
+      {
+        resource: 'leads',
+        key: 'tier',
+        label: 'Tier',
+        type: 'select',
+        options: [
+          option('gold', 'Gold', '#f59e0b'),
+          option('silver', 'Silver', '#64748b'),
+          option('bronze', 'Bronze', '#f97316'),
+        ],
+        helpText: 'Account tier agreed with sales leadership',
+        showInList: true,
+      },
+      {
+        resource: 'leads',
+        key: 'budget',
+        label: 'Budget',
+        type: 'currency',
+        helpText: 'Annual budget the buyer controls',
+      },
+      { resource: 'leads', key: 'decision_date', label: 'Decision date', type: 'date' },
+      {
+        resource: 'leads',
+        key: 'use_cases',
+        label: 'Use cases',
+        type: 'multiselect',
+        options: [
+          option('pipeline', 'Pipeline tracking', '#6366f1'),
+          option('outreach', 'Email outreach', '#0ea5e9'),
+          option('reporting', 'Reporting', '#10b981'),
+          option('integrations', 'Integrations', '#8b5cf6'),
+        ],
+      },
+      { resource: 'companies', key: 'renewal_date', label: 'Renewal date', type: 'date', showInList: true },
+      { resource: 'companies', key: 'partner', label: 'Partner', type: 'checkbox' },
+      { resource: 'companies', key: 'account_plan', label: 'Account plan', type: 'url' },
+      {
+        resource: 'contacts',
+        key: 'preferred_channel',
+        label: 'Preferred channel',
+        type: 'select',
+        options: [
+          option('email', 'Email', '#0ea5e9'),
+          option('phone', 'Phone', '#10b981'),
+          option('linkedin', 'LinkedIn', '#6366f1'),
+        ],
+        showInList: true,
+      },
+      { resource: 'contacts', key: 'newsletter', label: 'Newsletter', type: 'checkbox' },
+    ].map((f, i) => ({ ...f, order: i, createdBy: owner._id })),
+  );
+
   const companyDocs = await Company.insertMany(
     companies.map((c, i) => ({
       ...c,
@@ -254,6 +322,11 @@ await runInTenant(org.id, async () => {
       ownerId: people[i % people.length]!._id,
       createdBy: owner._id,
       lastActivityAt: new Date(now - Math.floor(Math.random() * 20) * DAY),
+      customFields: values({
+        renewal_date: isoDay(now + (((i * 47) % 330) + 20) * DAY),
+        partner: i % 4 === 0,
+        account_plan: i % 3 === 0 ? `https://wiki.acme-growth.example/accounts/${slug(c.name)}` : null,
+      }),
     })),
   );
   const companyByName = new Map(companyDocs.map((c) => [c.name, c]));
@@ -271,6 +344,7 @@ await runInTenant(org.id, async () => {
     const createdAt = new Date(
       now - Math.floor(Math.random() * 45) * 86_400_000 - Math.floor(Math.random() * 86_400_000),
     );
+    const value = Math.round(2 + Math.random() * 48) * 1000;
     return {
       firstName,
       lastName,
@@ -289,8 +363,14 @@ await runInTenant(org.id, async () => {
       tags: [...new Set([pick(tags), pick(tags)])].slice(0, 1 + (i % 2)),
       ownerId: pick(people)._id,
       createdBy: owner._id,
-      value: Math.round(2 + Math.random() * 48) * 1000,
+      value,
       score: Math.floor(Math.random() * 100),
+      customFields: values({
+        tier: i % 5 === 0 ? 'gold' : i % 3 === 0 ? 'silver' : i % 4 === 0 ? 'bronze' : null,
+        budget: i % 2 === 0 ? Math.round(value * 1.5) : null,
+        decision_date: i % 3 === 0 ? isoDay(now + ((i * 13) % 90) * DAY) : null,
+        use_cases: i % 4 === 1 ? ['pipeline', 'reporting'] : i % 4 === 2 ? ['outreach'] : null,
+      }),
       city: pick(['Bengaluru', 'London', 'Berlin', 'Austin', 'Singapore', 'Toronto']),
       country: pick(['India', 'UK', 'Germany', 'USA', 'Singapore', 'Canada']),
       rank: i * 1024,
@@ -329,6 +409,10 @@ await runInTenant(org.id, async () => {
         city: company.city,
         country: company.country,
         tags: k === 0 ? ['decision-maker'] : [pick(tags)],
+        customFields: values({
+          preferred_channel: (['email', 'phone', 'linkedin'] as const)[(ci + k) % 3],
+          newsletter: k === 0 ? true : null,
+        }),
         ownerId: company.ownerId,
         createdBy: owner._id,
         lastActivityAt: createdAt,
@@ -349,6 +433,7 @@ await runInTenant(org.id, async () => {
         city: 'London',
         country: 'UK',
         tags: ['partner'],
+        customFields: values({ preferred_channel: 'linkedin' }),
         ownerId: people[i % people.length]!._id,
         createdBy: owner._id,
         lastActivityAt: new Date(now - i * DAY),
@@ -532,6 +617,13 @@ await runInTenant(org.id, async () => {
       ownerId: owner._id,
     },
     {
+      resource: 'leads',
+      name: 'Gold tier',
+      query: 'cf=tier%3Ain%3Agold&sortBy=cf.budget%3Adesc',
+      shared: true,
+      ownerId: owner._id,
+    },
+    {
       resource: 'contacts',
       name: 'Decision makers',
       query: 'tag=decision-maker',
@@ -543,6 +635,6 @@ await runInTenant(org.id, async () => {
 });
 
 console.log(
-  `\n  Seeded workspace "Acme Growth Co" (Professional plan): 64 leads, ${companies.length} companies, ${seeded.contacts} contacts, 42 tasks, 30 notes, 5 files, 4 saved views.\n  Sign in: ${EMAIL} / ${PASSWORD}\n`,
+  `\n  Seeded workspace "Acme Growth Co" (Professional plan): 64 leads, ${companies.length} companies, ${seeded.contacts} contacts, 42 tasks, 30 notes, 5 files, 9 custom fields, 5 saved views.\n  Sign in: ${EMAIL} / ${PASSWORD}\n`,
 );
 await disconnectDatabase();

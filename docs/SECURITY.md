@@ -66,6 +66,19 @@ What is in place today, where it lives, and how it's tested. Report vulnerabilit
 | CSV injection: cells starting with `=`, `+`, `-`, `@`, tab or CR are prefixed with `'`                                                                                                            | `data/csv.ts`                                            | `importParse.test.ts`, `data.test.ts` |
 | Saved views store only a query string that passes the list schema; shared views editable only by the owner or `settings:manage`                                                                   | `views/views.service.ts`                                 | `data.test.ts`                        |
 
+## Custom fields & list layouts
+
+| Control                                                                                                                                                                   | Where                                            | Test                                          |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------ | --------------------------------------------- |
+| Only `settings:manage` defines fields; plan cap per record type (402) plus a hard cap of 100                                                                              | `customFields.routes.ts`, `lib/plan.ts`          | `customFields.test.ts`                        |
+| Field and option keys restricted to `[a-z][a-z0-9_]{0,39}` (no `constructor`/`prototype`), so a key can never be a Mongo operator or a dotted path                        | `schemas/customFields.ts`                        | `customFields.test.ts`                        |
+| Every value checked against its definition on create, update and import (type, options, http(s)-only links, emails, dates, lengths); unknown keys refused                 | `shared/customFields.ts › validateCustomFields`  | `customFields.test.ts`, `importParse.test.ts` |
+| Values written key by key with atomic `$set`/`$unset` (no lost updates between people editing different fields; the schema has no default that would `$unset` the object) | `customFields/values.ts › customFieldUpdate`     | `customFields.test.ts` (concurrent edits)     |
+| List filters on custom fields are parsed and checked per type; text matching is regex-escaped; scope still applies                                                        | `customFields/values.ts › customFieldListFilter` | `customFields.test.ts`                        |
+| Removing an option or a field clears its values from every record (no orphaned data), and is audited                                                                      | `customFields.service.ts`                        | `customFields.test.ts`                        |
+| Definitions and layouts are tenant-scoped like everything else; another workspace's field ids are 404 and its keys are unknown                                            | `tenantPlugin.ts`                                | `tenantIsolation.test.ts`                     |
+| Layouts are per person (never shared), need the list's view permission, and accept only known columns                                                                     | `listLayouts.service.ts`                         | `customFields.test.ts`                        |
+
 ## Transport & platform
 
 | Control                                                                                                       | Where                                      |

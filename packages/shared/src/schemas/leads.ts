@@ -11,6 +11,7 @@ import {
   tagSchema,
   tagsSchema,
 } from './common.js';
+import { cfFilterParam, customFieldsInputSchema, listSortBySchema } from './customFields.js';
 
 const statusKey = z
   .string()
@@ -47,6 +48,8 @@ const leadFields = {
   city: optionalText(80),
   country: optionalText(80),
   description: optionalText(5000),
+  /** Values for the workspace's custom fields, keyed by field key. */
+  customFields: customFieldsInputSchema.optional(),
 };
 
 export const leadCreateSchema = z.strictObject(leadFields);
@@ -55,10 +58,7 @@ export const leadUpdateSchema = z
   .strictObject({ ...leadFields, firstName: leadFields.firstName.optional() })
   .refine((v) => Object.keys(v).length > 0, 'Nothing to update');
 
-const sortBySchema = z
-  .string()
-  .regex(new RegExp(`^(${LEAD_SORT_FIELDS.join('|')}):(asc|desc)$`), 'Invalid sort')
-  .default('createdAt:desc');
+const sortBySchema = listSortBySchema(LEAD_SORT_FIELDS);
 
 const isoDate = z.iso.date().or(z.iso.datetime());
 
@@ -72,6 +72,7 @@ export const leadListQuerySchema = paginationQuerySchema.extend({
   companyId: csvList(objectIdSchema).optional(),
   createdFrom: isoDate.optional(),
   createdTo: isoDate.optional(),
+  cf: cfFilterParam.optional(),
 });
 
 export const leadBoardQuerySchema = z.strictObject({
@@ -79,6 +80,7 @@ export const leadBoardQuerySchema = z.strictObject({
   ownerId: csvList(z.union([objectIdSchema, z.literal('unassigned')])).optional(),
   source: csvList(z.enum(LEAD_SOURCES)).optional(),
   tag: csvList(tagSchema).optional(),
+  cf: cfFilterParam.optional(),
   perColumn: z.coerce.number().int().min(1).max(200).default(50),
 });
 

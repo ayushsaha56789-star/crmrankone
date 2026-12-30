@@ -1,6 +1,6 @@
 # RankOne CRM
 
-A multi-tenant B2B sales CRM: capture leads, companies and contacts, qualify them, follow up with tasks, notes and files, and close, with a fast, animated web app and a security-first API. Find anything with ⌘K, bring data in and out with CSV, and save the views you use every day.
+A multi-tenant B2B sales CRM: capture leads, companies and contacts, qualify them, follow up with tasks, notes and files, and close, with a fast, animated web app and a security-first API. Shape it to your business with custom fields and your own table columns, find anything with ⌘K, bring data in and out with CSV, and save the views you use every day.
 
 > Built in phases. See [ROADMAP.md](ROADMAP.md) for what's done and what's next.
 
@@ -20,7 +20,7 @@ npm install                 # installs every workspace (downloads a local MongoD
 cp backend/.env.example backend/.env   # then set JWT_ACCESS_SECRET (32+ random chars)
 
 npm run db                  # terminal 1: local MongoDB on 127.0.0.1:27017, data in backend/.data
-npm run seed -w backend     # once: demo workspace (leads, companies, contacts, tasks, notes, files)
+npm run seed -w backend     # once: demo workspace (leads, companies, contacts, tasks, notes, files, custom fields)
 npm run dev                 # terminal 2: API on :4000 + web on :5173
 ```
 

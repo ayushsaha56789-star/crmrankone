@@ -15,6 +15,20 @@ export interface ActivityInput {
   detail?: string | null;
 }
 
+/**
+ * Stored field names can't contain dots, so custom-field changes (`cf.<key>` in
+ * the API) are stored as `cf:<key>` and turned back on the way out.
+ */
+function storedChanges(changes: ActivityInput['changes']): ActivityInput['changes'] {
+  if (!changes) return null;
+  return Object.fromEntries(Object.entries(changes).map(([k, v]) => [k.replace(/^cf\./, 'cf:'), v]));
+}
+
+function apiChanges(changes: ActivityDoc['changes']): ActivityDTO['changes'] {
+  if (!changes) return null;
+  return Object.fromEntries(Object.entries(changes).map(([k, v]) => [k.replace(/^cf:/, 'cf.'), v]));
+}
+
 /** Records feed entries. Best effort: the business write already succeeded. */
 export async function recordActivity(...entries: ActivityInput[]): Promise<void> {
   if (!entries.length) return;
@@ -26,7 +40,7 @@ export async function recordActivity(...entries: ActivityInput[]): Promise<void>
         entityId: e.entityId,
         entityLabel: e.entityLabel ?? null,
         actorId: e.actorId ?? null,
-        changes: e.changes ?? null,
+        changes: storedChanges(e.changes),
         detail: e.detail ? e.detail.slice(0, 160) : null,
       })),
     );
@@ -43,7 +57,7 @@ export function toActivityDTO(doc: ActivityDoc & { actorId: unknown }): Activity
     entityId: String(doc.entityId),
     entityLabel: doc.entityLabel,
     actor: toUserRef(doc.actorId),
-    changes: doc.changes,
+    changes: apiChanges(doc.changes),
     detail: doc.detail ?? null,
     createdAt: doc.createdAt.toISOString(),
   };

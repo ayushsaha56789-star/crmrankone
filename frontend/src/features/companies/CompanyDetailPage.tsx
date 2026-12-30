@@ -45,6 +45,7 @@ import {
 import { Skeleton } from '@/components/ui/skeleton';
 import { Tabs, type TabItem } from '@/components/ui/tabs';
 import { useContacts } from '@/features/contacts/api';
+import { CustomFieldsCard } from '@/features/custom-fields/CustomFieldsCard';
 import { useContactDrawer } from '@/features/contacts/contact-drawer-store';
 import { FilesPanel } from '@/features/files/FilesPanel';
 import { useLeads } from '@/features/leads/api';
@@ -357,54 +358,64 @@ function PeopleTab({ company }: { company: CompanyDTO }) {
 }
 
 function OverviewTab({ company: c }: { company: CompanyDTO }) {
+  const update = useUpdateCompany();
+  const canManage = usePermission('companies:manage');
   return (
     <div className="grid gap-6 lg:grid-cols-3">
-      <Card className="lg:col-span-2">
-        <CardHeader>
-          <CardTitle>Details</CardTitle>
-        </CardHeader>
-        <CardContent className="pt-2">
-          <motion.dl
-            variants={staggerContainer}
-            initial="hidden"
-            animate="show"
-            className="grid gap-x-8 sm:grid-cols-2"
-          >
-            <Detail icon={<Globe />} label="Website">
-              {c.website && (
-                <ExternalAnchor href={c.website}>{c.website.replace(/^https?:\/\//, '')}</ExternalAnchor>
-              )}
-            </Detail>
-            <Detail icon={<LinkIcon />} label="LinkedIn">
-              {c.linkedinUrl && <ExternalAnchor href={c.linkedinUrl}>View company page</ExternalAnchor>}
-            </Detail>
-            <Detail icon={<Phone />} label="Phone">
-              {c.phone && (
-                <a href={`tel:${c.phone}`} className="hover:text-primary">
-                  {c.phone}
-                </a>
-              )}
-            </Detail>
-            <Detail icon={<Factory />} label="Industry">
-              {c.industry}
-            </Detail>
-            <Detail icon={<Users />} label="Company size">
-              {c.size && COMPANY_SIZE_LABELS[c.size]}
-            </Detail>
-            <Detail icon={<MapPin />} label="Location">
-              {[c.address, c.city, c.country].filter(Boolean).join(', ') || null}
-            </Detail>
-          </motion.dl>
-          <div className="mt-4 border-t border-border pt-4">
-            <h4 className="text-xs font-medium text-fg-subtle">Description</h4>
-            <p className="mt-1.5 text-sm leading-relaxed whitespace-pre-wrap text-fg">
-              {c.description ?? <span className="text-fg-subtle">No description yet.</span>}
-            </p>
-          </div>
-        </CardContent>
-      </Card>
+      <div className="min-w-0 space-y-6 lg:col-span-2">
+        <Card>
+          <CardHeader>
+            <CardTitle>Details</CardTitle>
+          </CardHeader>
+          <CardContent className="pt-2">
+            <motion.dl
+              variants={staggerContainer}
+              initial="hidden"
+              animate="show"
+              className="grid gap-x-8 sm:grid-cols-2"
+            >
+              <Detail icon={<Globe />} label="Website">
+                {c.website && (
+                  <ExternalAnchor href={c.website}>{c.website.replace(/^https?:\/\//, '')}</ExternalAnchor>
+                )}
+              </Detail>
+              <Detail icon={<LinkIcon />} label="LinkedIn">
+                {c.linkedinUrl && <ExternalAnchor href={c.linkedinUrl}>View company page</ExternalAnchor>}
+              </Detail>
+              <Detail icon={<Phone />} label="Phone">
+                {c.phone && (
+                  <a href={`tel:${c.phone}`} className="hover:text-primary">
+                    {c.phone}
+                  </a>
+                )}
+              </Detail>
+              <Detail icon={<Factory />} label="Industry">
+                {c.industry}
+              </Detail>
+              <Detail icon={<Users />} label="Company size">
+                {c.size && COMPANY_SIZE_LABELS[c.size]}
+              </Detail>
+              <Detail icon={<MapPin />} label="Location">
+                {[c.address, c.city, c.country].filter(Boolean).join(', ') || null}
+              </Detail>
+            </motion.dl>
+            <div className="mt-4 border-t border-border pt-4">
+              <h4 className="text-xs font-medium text-fg-subtle">Description</h4>
+              <p className="mt-1.5 text-sm leading-relaxed whitespace-pre-wrap text-fg">
+                {c.description ?? <span className="text-fg-subtle">No description yet.</span>}
+              </p>
+            </div>
+          </CardContent>
+        </Card>
+        <CustomFieldsCard
+          resource="companies"
+          values={c.customFields}
+          canEdit={canManage}
+          onSave={(customFields) => update.mutateAsync({ id: c.id, body: { customFields } })}
+        />
+      </div>
 
-      <Card>
+      <Card className="lg:self-start">
         <CardHeader>
           <CardTitle>About this company</CardTitle>
         </CardHeader>

@@ -9,12 +9,19 @@ import type {
   Paginated,
 } from '@rankone/shared';
 import { ApiError } from '../../lib/errors.js';
-import { escapeRegex, parseSort } from '../../lib/http.js';
+import { escapeRegex } from '../../lib/http.js';
 import { deleteAttachedWork } from '../access/cascade.js';
 import { assertActiveMember, linkableCompany } from '../access/related.js';
 import { and as andFilters, contactScope as scopeFor } from '../access/scope.js';
 import { listActivity, recordActivity } from '../activity/activity.service.js';
 import type { Principal } from '../auth/principal.js';
+import {
+  checkCustomFieldValues,
+  customFieldListFilter,
+  customFieldUpdate,
+  sortFor,
+  storedValues,
+} from '../customFields/values.js';
 import { Company } from '../companies/company.model.js';
 import { fullName } from '../users/user.mapper.js';
 import { CONTACT_POPULATE, toContactDTO, type PopulatedContact } from './contact.mapper.js';
@@ -73,7 +80,11 @@ export async function contactListFilter(
   principal: Principal,
   query: Omit<ContactListQuery, 'page' | 'limit'>,
 ): Promise<Filter> {
-  return and(await contactScope(principal), listFilters(query));
+  return and(
+    await contactScope(principal),
+    listFilters(query),
+    (await customFieldListFilter(principal.orgId, 'contacts', query.cf)) as Filter,
+  );
 }
 
 // ── Helpers ────────────────────────────────────────────────────────────────
@@ -115,7 +126,7 @@ export async function listContacts(
   const [totalResults, contacts] = await Promise.all([
     Contact.countDocuments(filter),
     Contact.find(filter)
-      .sort(parseSort(query.sortBy))
+      .sort(sortFor(query.sortBy))
       .skip((query.page - 1) * query.limit)
       .limit(query.limit)
       .populate(CONTACT_POPULATE)
@@ -154,11 +165,15 @@ export async function createContact(principal: Principal, input: ContactCreate):
   if (input.companyId) await linkableCompany(principal, input.companyId);
   const ownerId =
     input.ownerId !== undefined ? input.ownerId : principal.impersonating ? null : principal.userId;
+  const customFields = storedValues(
+    await checkCustomFieldValues(principal.orgId, 'contacts', input.customFields, 'create'),
+  );
 
   let contact;
   try {
     contact = await Contact.create({
       ...input,
+      customFields,
       ownerId,
       createdBy: principal.userId,
       updatedBy: principal.userId,
@@ -190,13 +205,23 @@ export async function updateContact(
   if (input.companyId && input.companyId !== String(contact.companyId ?? '')) {
     await linkableCompany(principal, input.companyId);
   }
+  const { customFields: customInput, ...fields } = input;
+  const customValues = await checkCustomFieldValues(
+    principal.orgId,
+    'contacts',
+    customInput,
+    'update',
+    contact.get('customFields'),
+  );
 
   const changes: Record<string, { from: unknown; to: unknown }> = {};
-  for (const [key, value] of Object.entries(input)) {
+  for (const [key, value] of Object.entries(fields)) {
     const before = normalise(contact.get(key));
     const after = normalise(value);
     if (JSON.stringify(before) !== JSON.stringify(after)) changes[key] = { from: before, to: after };
   }
+  const custom = customFieldUpdate(contact.get('customFields'), customValues);
+  Object.assign(changes, custom.changes);
   if (!Object.keys(changes).length) return getScoped(principal, id);
 
   // Timelines show the company by name; raw ids mean nothing to people.
@@ -209,7 +234,7 @@ export async function updateContact(
     changes.company = { from, to };
   }
 
-  contact.set(input);
+  contact.set(fields);
   contact.set({ updatedBy: principal.userId, lastActivityAt: new Date() });
   try {
     await contact.save();
@@ -217,6 +242,8 @@ export async function updateContact(
     if (isDuplicateEmail(err)) throw duplicateEmail();
     throw err;
   }
+  // Custom fields go in their own key-by-key update (see customFieldUpdate).
+  if (custom.update) await Contact.updateOne({ _id: contact._id }, custom.update);
 
   await recordActivity({
     type: 'contact.updated',

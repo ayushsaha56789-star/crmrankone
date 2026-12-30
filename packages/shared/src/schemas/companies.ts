@@ -11,6 +11,7 @@ import {
   tagSchema,
   tagsSchema,
 } from './common.js';
+import { cfFilterParam, customFieldsInputSchema, listSortBySchema } from './customFields.js';
 
 const companyFields = {
   name: z
@@ -33,6 +34,8 @@ const companyFields = {
   description: optionalText(5000),
   tags: tagsSchema.optional(),
   ownerId: objectIdSchema.nullable().optional(),
+  /** Values for the workspace's custom fields, keyed by field key. */
+  customFields: customFieldsInputSchema.optional(),
 };
 
 export const companyCreateSchema = z.strictObject(companyFields);
@@ -42,15 +45,13 @@ export const companyUpdateSchema = z
   .refine((v) => Object.keys(v).length > 0, 'Nothing to update');
 
 export const companyListQuerySchema = paginationQuerySchema.extend({
-  sortBy: z
-    .string()
-    .regex(new RegExp(`^(${COMPANY_SORT_FIELDS.join('|')}):(asc|desc)$`), 'Invalid sort')
-    .default('createdAt:desc'),
+  sortBy: listSortBySchema(COMPANY_SORT_FIELDS),
   q: z.string().trim().max(100).optional(),
   industry: csvList(z.string().trim().min(1).max(80)).optional(),
   size: csvList(z.enum(COMPANY_SIZES)).optional(),
   ownerId: csvList(z.union([objectIdSchema, z.literal('unassigned')])).optional(),
   tag: csvList(tagSchema).optional(),
+  cf: cfFilterParam.optional(),
 });
 
 export type CompanyCreateInput = z.input<typeof companyCreateSchema>;

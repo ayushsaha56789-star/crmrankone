@@ -7,9 +7,11 @@ import { Card } from '@/components/ui/card';
 import { EmptyState } from '@/components/ui/empty-state';
 import { Input } from '@/components/ui/input';
 import { PageHeader } from '@/components/ui/page-header';
+import { CustomFieldFilters } from '@/features/custom-fields/CustomFieldFilters';
 import { DataMenu, ImportButton } from '@/features/data-transfer/DataMenu';
 import { MultiFilter, type FilterOption } from '@/features/leads/LeadFilters';
 import { Pagination } from '@/features/leads/LeadTable';
+import { ColumnsMenu } from '@/features/list-layout/ColumnsMenu';
 import { useOwnerOptions } from '@/features/settings/api';
 import { SavedViewsBar } from '@/features/views/SavedViewsBar';
 import { useDebounce } from '@/hooks/useDebounce';
@@ -61,7 +63,7 @@ function CompanyFilterBar({
   ];
 
   return (
-    <div className="flex flex-col gap-3 lg:flex-row lg:items-center">
+    <div className="flex flex-col gap-3 lg:flex-row lg:items-start">
       <div className="w-full lg:w-72">
         <Input
           type="search"
@@ -79,7 +81,7 @@ function CompanyFilterBar({
           }
         />
       </div>
-      <div className="flex flex-1 flex-wrap items-center gap-2">
+      <div className="flex flex-1 flex-wrap items-center gap-2 lg:py-0.5">
         <MultiFilter
           label="Industry"
           options={industries.map((i) => ({ value: i, label: i }))}
@@ -100,6 +102,7 @@ function CompanyFilterBar({
           onChange={(ownerId) => update({ ownerId })}
           searchable={ownerOptions.length > 8}
         />
+        <CustomFieldFilters resource="companies" value={filters.cf} onChange={(cf) => update({ cf })} />
         <AnimatePresence>
           {activeCount > 0 && (
             <motion.div
@@ -113,6 +116,9 @@ function CompanyFilterBar({
             </motion.div>
           )}
         </AnimatePresence>
+      </div>
+      <div className="flex items-center gap-2 lg:py-0.5">
+        <ColumnsMenu resource="companies" />
       </div>
     </div>
   );

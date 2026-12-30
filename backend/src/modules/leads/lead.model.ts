@@ -1,5 +1,5 @@
 import { model, Schema, type Types } from 'mongoose';
-import { LEAD_SOURCES, type LeadSource } from '@rankone/shared';
+import { LEAD_SOURCES, type LeadSource, type CustomFieldValues } from '@rankone/shared';
 import { tenantPlugin } from '../../db/tenantPlugin.js';
 
 export interface LeadDoc {
@@ -24,6 +24,8 @@ export interface LeadDoc {
   city: string | null;
   country: string | null;
   description: string | null;
+  /** Values of the workspace's custom fields, by field key. Empty values are absent. */
+  customFields?: CustomFieldValues;
   /** Position inside its status column on the board (ascending). */
   rank: number;
   lastActivityAt: Date | null;
@@ -53,6 +55,9 @@ const leadSchema = new Schema<LeadDoc>(
     city: { type: String, default: null },
     country: { type: String, default: null },
     description: { type: String, default: null },
+    // No default on purpose: a defaulted {} makes Mongoose $unset the whole object on
+    // unrelated saves. Values are written key by key (see customFields/values.ts).
+    customFields: { type: Schema.Types.Mixed },
     rank: { type: Number, default: 0 },
     lastActivityAt: { type: Date, default: null },
     createdBy: { type: Schema.Types.ObjectId, ref: 'User', default: null },
@@ -62,6 +67,8 @@ const leadSchema = new Schema<LeadDoc>(
 );
 
 leadSchema.plugin(tenantPlugin);
+// Filters and sorts on any custom field (MongoDB 7+ compound wildcard index).
+leadSchema.index({ orgId: 1, 'customFields.$**': 1 });
 leadSchema.index({ orgId: 1, createdAt: -1 });
 leadSchema.index({ orgId: 1, status: 1, rank: 1 });
 leadSchema.index({ orgId: 1, ownerId: 1, createdAt: -1 });

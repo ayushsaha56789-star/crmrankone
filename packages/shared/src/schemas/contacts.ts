@@ -11,6 +11,7 @@ import {
   tagSchema,
   tagsSchema,
 } from './common.js';
+import { cfFilterParam, customFieldsInputSchema, listSortBySchema } from './customFields.js';
 
 const contactFields = {
   firstName: z
@@ -38,6 +39,8 @@ const contactFields = {
   description: optionalText(5000),
   tags: tagsSchema.optional(),
   ownerId: objectIdSchema.nullable().optional(),
+  /** Values for the workspace's custom fields, keyed by field key. */
+  customFields: customFieldsInputSchema.optional(),
 };
 
 export const contactCreateSchema = z.strictObject(contactFields);
@@ -47,15 +50,13 @@ export const contactUpdateSchema = z
   .refine((v) => Object.keys(v).length > 0, 'Nothing to update');
 
 export const contactListQuerySchema = paginationQuerySchema.extend({
-  sortBy: z
-    .string()
-    .regex(new RegExp(`^(${CONTACT_SORT_FIELDS.join('|')}):(asc|desc)$`), 'Invalid sort')
-    .default('createdAt:desc'),
+  sortBy: listSortBySchema(CONTACT_SORT_FIELDS),
   q: z.string().trim().max(100).optional(),
   /** Company ids, or `none` for contacts without a company. */
   companyId: csvList(z.union([objectIdSchema, z.literal('none')])).optional(),
   ownerId: csvList(z.union([objectIdSchema, z.literal('unassigned')])).optional(),
   tag: csvList(tagSchema).optional(),
+  cf: cfFilterParam.optional(),
 });
 
 export type ContactCreateInput = z.input<typeof contactCreateSchema>;

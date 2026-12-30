@@ -34,6 +34,7 @@ export function toContactDTO(contact: PopulatedContact): ContactDTO {
     city: contact.city ?? null,
     country: contact.country ?? null,
     description: contact.description ?? null,
+    customFields: { ...(contact.customFields ?? {}) },
     tags: contact.tags ?? [],
     owner: toUserRef(contact.ownerId),
     lastActivityAt: contact.lastActivityAt ? contact.lastActivityAt.toISOString() : null,

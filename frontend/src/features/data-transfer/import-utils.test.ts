@@ -7,10 +7,14 @@ import {
   autoMap,
   buildRows,
   csvCell,
+  customImportFields,
+  fieldLabel,
   findOversizedCell,
   missingRequired,
+  requiredCustomFields,
   sampleValues,
   templateCsv,
+  type ImportCustomField,
 } from './import-utils';
 
 describe('autoMap', () => {
@@ -183,5 +187,95 @@ describe('export helpers', () => {
 
   it('names exports by list and local date', () => {
     expect(defaultExportName('contacts', new Date(2026, 11, 29, 23, 30))).toBe('contacts-2026-12-29.csv');
+  });
+});
+
+describe('custom fields in the import mapping', () => {
+  const base = {
+    id: 'x',
+    options: [],
+    required: false,
+    helpText: null,
+    showInList: false,
+    order: 0,
+    createdAt: '',
+    updatedAt: '',
+  };
+  const fields: ImportCustomField[] = [
+    {
+      ...base,
+      resource: 'leads',
+      key: 'tier',
+      label: 'Tier',
+      type: 'select',
+      required: true,
+      order: 0,
+      options: [{ key: 'gold', label: 'Gold', color: '#f59e0b' }],
+    },
+    { ...base, resource: 'leads', key: 'renewal_date', label: 'Renewal date', type: 'date', order: 1 },
+    { ...base, resource: 'leads', key: 'work_email', label: 'Work email', type: 'email', order: 2 },
+    { ...base, resource: 'leads', key: 'budget', label: 'Annual budget', type: 'currency', order: 3 },
+    { ...base, resource: 'companies', key: 'tier', label: 'Tier', type: 'text', order: 0 },
+  ];
+
+  it('maps headers to custom fields by label or key, ignoring case, spaces and punctuation', () => {
+    expect(
+      autoMap(
+        'leads',
+        ['First name', 'TIER', 'renewal-date', ' Annual  Budget ', 'budget', 'Colour'],
+        fields,
+      ),
+    ).toEqual(['firstName', 'cf:tier', 'cf:renewal_date', 'cf:budget', null, null]);
+  });
+
+  it('lets built-in fields win, and uses each custom field once', () => {
+    // "Email" is a built-in; a second email column can still go to the "Work email" custom field.
+    expect(autoMap('leads', ['Email', 'Work email', 'Tier', 'tier'], fields)).toEqual([
+      'email',
+      'cf:work_email',
+      'cf:tier',
+      null,
+    ]);
+    // While the built-in is free, a column named like one of its aliases goes there.
+    expect(autoMap('leads', ['Work email'], fields)).toEqual(['email']);
+  });
+
+  it('only offers the resource’s own fields', () => {
+    expect(autoMap('contacts', ['Tier'], fields)).toEqual([null]);
+    expect(customImportFields('companies', fields).map((f) => f.key)).toEqual(['cf:tier']);
+  });
+
+  it('accepts exported cf headers', () => {
+    expect(autoMap('leads', ['cf:tier', 'cf.renewal_date'], fields)).toEqual(['cf:tier', 'cf:renewal_date']);
+  });
+
+  it('labels custom fields, with hints for how values are read', () => {
+    expect(fieldLabel('leads', 'cf:renewal_date', fields)).toBe('Renewal date');
+    expect(fieldLabel('leads', 'cf:unknown', fields)).toBe('unknown');
+    const choices = customImportFields('leads', fields);
+    expect(choices[0]).toMatchObject({ key: 'cf:tier', label: 'Tier', required: true, hint: 'One of: Gold' });
+    expect(choices.find((c) => c.key === 'cf:renewal_date')?.hint).toBe('A date as YYYY-MM-DD');
+  });
+
+  it('flags required custom fields without blocking the built-in requirements', () => {
+    expect(requiredCustomFields('leads', ['firstName', null], fields)).toEqual([
+      { key: 'cf:tier', label: 'Tier', mapped: false },
+    ]);
+    expect(requiredCustomFields('leads', ['firstName', 'cf:tier'], fields)[0]?.mapped).toBe(true);
+    expect(missingRequired('leads', ['firstName'])).toEqual([]);
+  });
+
+  it('sends mapped custom fields as cf:<key>', () => {
+    expect(buildRows([{ Name: 'Ada', Tier: ' Gold ' }], ['Name', 'Tier'], ['fullName', 'cf:tier'])).toEqual([
+      { fullName: 'Ada', 'cf:tier': 'Gold' },
+    ]);
+  });
+
+  it('adds custom field columns to the template, and they map straight back', () => {
+    const headers = templateCsv('leads', fields).trim().split(',');
+    // "Work email" reads as the built-in Email column, so the template leaves it out.
+    expect(headers.slice(-3)).toEqual(['Tier', 'Renewal date', 'Annual budget']);
+    expect(headers).not.toContain('Work email');
+    expect(autoMap('leads', headers, fields).slice(-3)).toEqual(['cf:tier', 'cf:renewal_date', 'cf:budget']);
   });
 });

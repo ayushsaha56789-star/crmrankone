@@ -144,7 +144,7 @@ export const PERMISSION_GROUPS: PermissionGroup[] = [
       {
         key: 'settings:manage',
         label: 'Manage settings',
-        description: 'Workspace name, statuses and defaults',
+        description: 'Workspace name, statuses, custom fields and defaults',
       },
       { key: 'billing:manage', label: 'Manage billing', description: 'Plans, payment methods and invoices' },
       { key: 'audit:view', label: 'View audit log', description: 'See security and admin events' },

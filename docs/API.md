@@ -122,6 +122,8 @@ All lead reads are limited by the caller's **data scope** (`own` / `team` / `org
 | DELETE | `/leads/:id`          | `leads:delete`                             | —                                                                                                                    | `204`                                                                                  |
 | GET    | `/leads/:id/activity` | `leads:view`                               | —                                                                                                                    | `ActivityDTO[]` (newest first, max 100)                                                |
 
+**Custom fields** (leads, companies and contacts alike): records carry `customFields`, create/update accept it (see [Custom fields](#custom-fields-custom-fields)), lists sort by `sortBy=cf.<key>:asc|desc` and filter with `cf`: up to 10 comma-separated `key:op[:value]` filters (`formatCfFilter` / `parseCfFilter`; the value is URI-encoded). Operators per type are in `CF_FILTER_OPS_BY_TYPE`: `in` (option keys separated by `|`), `gte` / `lte` / `eq` (numbers or `YYYY-MM-DD`; `eq` on a checkbox takes `true` / `false`), `contains` (case-insensitive), `set`, `empty`. Filters on deleted fields are ignored so saved views keep working; malformed ones are `400` on `cf`. The lead board accepts `cf` too.
+
 Leads also accept `companyId` (create/update) and filter by `companyId` (list). Linking a company copies its name into `companyName` and keeps it in sync on renames; typing a different `companyName` on a linked lead unlinks it. The company must be one the caller can see (`companies:view` + scope), otherwise `400` on `companyId`. Deleting a lead deletes its notes and tasks.
 
 ### Companies (`/companies`)
@@ -200,6 +202,37 @@ Files live on a lead, company or contact and inherit its access like notes: list
 
 **Downloads.** Ask for a signed URL, then navigate to it (`attachment` downloads without leaving the page), open it in a new tab (`inline` PDFs) or use it as an `<img src>`. With S3 the URL is a presigned S3 link; with local storage it is `/v1/files/content/<token>`. Signed URLs are bearer links: anyone holding one can fetch the file until it expires, so they are short-lived and never logged.
 
+### Custom fields (`/custom-fields`)
+
+Workspace-defined fields on leads, companies and contacts. A definition describes the field; records store values in `customFields` keyed by the field's `key`.
+
+| Method | Path                       | Auth              | Body / Query                                                                                          | Response                                                                                                                  |
+| ------ | -------------------------- | ----------------- | ----------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
+| GET    | `/custom-fields`           | ✓ (any member)    | `resource` (optional)                                                                                 | `CustomFieldDTO[]`, by record type then `order`                                                                           |
+| POST   | `/custom-fields`           | `settings:manage` | `CustomFieldCreateInput` `{ resource, label, key?, type, options?, required, helpText?, showInList }` | `201 CustomFieldDTO`. `409` key taken (`details.field = 'key'`). `402` at the plan's `maxCustomFields` (per record type). |
+| PUT    | `/custom-fields/order`     | `settings:manage` | `{ resource, ids }`: every field of that type, top to bottom                                          | `CustomFieldDTO[]` of that type                                                                                           |
+| GET    | `/custom-fields/:id/usage` | `settings:manage` | —                                                                                                     | `{ records, options: { [optionKey]: count } }` across the workspace                                                       |
+| PATCH  | `/custom-fields/:id`       | `settings:manage` | `CustomFieldUpdateInput` `{ label?, options?, required?, helpText?, showInList? }`                    | `CustomFieldDTO`                                                                                                          |
+| DELETE | `/custom-fields/:id`       | `settings:manage` | —                                                                                                     | `204`                                                                                                                     |
+
+- Types: `text`, `textarea`, `number`, `currency`, `date`, `checkbox`, `select`, `multiselect`, `url`, `email`, `phone` (`CUSTOM_FIELD_TYPE_INFO`). The `key` (made from the label when omitted), `type` and record type are fixed once created. A checkbox can't be required.
+- Dropdown options are `{ key, label, color }`. New options get a key from their label; send an existing option's `key` to keep it (renaming keeps the stored values). Removing an option clears it from every record; deleting a field clears its values from every record and drops it from list layouts.
+- Stored values: text/long text/link/email/phone are strings (links are http(s) only), number/currency are numbers, date is `YYYY-MM-DD`, checkbox is a boolean, dropdown is an option key, multi-select is option keys. Empty values aren't stored.
+- Values on records: `POST`/`PATCH` of a lead, company or contact accept `customFields: { [key]: value | null }`. On PATCH only the keys sent change and `null` clears. Each value is checked against its definition (`validateCustomFields`); problems are `400` with `fields['customFields.<key>']`. Required fields need a value on create and can't be cleared. Unknown keys are `400`. Writes are key-by-key (`$set customFields.<key>`), so people editing different fields at once never overwrite each other.
+- Changes show on the record's timeline as `changes['cf.<key>'] = { from, to }`. Definition changes write `custom_field.created|updated|deleted` audit entries.
+
+### List layouts (`/list-layouts`)
+
+Each person's columns (and their order) for the lead, company and contact tables. Columns are built-in keys from `LIST_COLUMNS` or custom fields as `cf.<key>`.
+
+| Method | Path                      | Auth                       | Body                    | Response                                                         |
+| ------ | ------------------------- | -------------------------- | ----------------------- | ---------------------------------------------------------------- |
+| GET    | `/list-layouts/:resource` | the list's view permission | —                       | `ListLayoutDTO` (`columns: null` while the person uses defaults) |
+| PUT    | `/list-layouts/:resource` | the list's view permission | `{ columns: string[] }` | `ListLayoutDTO`. Unknown columns are `400`.                      |
+| DELETE | `/list-layouts/:resource` | the list's view permission | —                       | `204` (back to the defaults)                                     |
+
+Defaults are the built-in columns marked `defaultVisible` plus custom fields with `showInList`. The record's name column is always first. Use `resolveListColumns` to turn a saved layout into the columns to render.
+
 ### Search (`/search`)
 
 | Method | Path      | Auth | Query                                                                                                               | Response                                                                                  |
@@ -232,6 +265,7 @@ The web app reads the CSV, lets the user map columns to fields (`IMPORT_FIELDS`,
 - Duplicates are matched by email (leads, contacts) or by domain, then exact name (companies), both against existing records and earlier rows of the same file. `duplicates: 'skip'` (default) leaves existing records alone; `'update'` fills in the mapped fields on records the caller can edit.
 - `ownerId` sets the owner of created records (default: the importer); `tags` are added to every imported record.
 - `issues` lists per-row problems (row numbers are 1-based data rows). The lead plan limit is checked for the whole import: a dry run reports it in `warnings`, a real run answers `402`.
+- Custom fields are mapped as `cf:<key>` (`importCfField`; request bodies can't have dotted keys) and parsed by type: numbers like `$1,200.50`, dates `YYYY-MM-DD`, `12 Mar 2026` or `March 12, 2026` (day/month-first numbers are refused as ambiguous), checkboxes `yes/no/true/false/1/0`, dropdowns by option label or key, multi-select split on `,` `;` `|`. Issues name the field as `cf:<key>`. Required custom fields must be in every new row; updates change only the custom fields in the file.
 - Each real import writes one `data.imported` audit entry with the counts.
 
 ### Export (`/exports`)
@@ -240,7 +274,7 @@ The web app reads the CSV, lets the user map columns to fields (`IMPORT_FIELDS`,
 | ------ | -------------------- | ------------------------------------------------------- | --------------------------------------------------- | -------------------------------------------------------------- |
 | GET    | `/exports/:resource` | `leads:export` / `companies:export` / `contacts:export` | The list's filters and `sortBy` (no `page`/`limit`) | `text/csv` attachment (`leads-2026-12-29.csv`), UTF-8 with BOM |
 
-At most 50,000 rows, within the caller's data scope. Cells that start with `=`, `+`, `-`, `@`, tab or carriage return are prefixed with `'` so spreadsheets don't run them as formulas (CSV injection). 10 exports per user per hour; each export writes a `data.exported` audit entry. The web app downloads it with `fetch` (bearer token) and saves the blob.
+Custom fields follow the built-in columns, headed by their label (`(custom)` is added when it clashes with a built-in header), with option labels and `Yes`/`No`, so the file imports back. At most 50,000 rows, within the caller's data scope. Cells that start with `=`, `+`, `-`, `@`, tab or carriage return are prefixed with `'` so spreadsheets don't run them as formulas (CSV injection). 10 exports per user per hour; each export writes a `data.exported` audit entry. The web app downloads it with `fetch` (bearer token) and saves the blob.
 
 ### Dashboard (`/dashboard`)
 

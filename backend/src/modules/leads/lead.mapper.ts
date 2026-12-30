@@ -41,6 +41,7 @@ export function toLeadDTO(lead: PopulatedLead): LeadDTO {
     city: lead.city ?? null,
     country: lead.country ?? null,
     description: lead.description ?? null,
+    customFields: { ...(lead.customFields ?? {}) },
     rank: lead.rank,
     lastActivityAt: lead.lastActivityAt ? lead.lastActivityAt.toISOString() : null,
     createdBy: toUserRef(lead.createdBy),

@@ -29,6 +29,7 @@ import { Button } from '@/components/ui/button';
 import { Dialog } from '@/components/ui/dialog';
 import { Field } from '@/components/ui/field';
 import { NativeSelect } from '@/components/ui/input';
+import { useCustomFieldList } from '@/features/custom-fields/api';
 import { TagInput } from '@/features/leads/TagInput';
 import { useOwnerOptions } from '@/features/settings/api';
 import { isApiError } from '@/lib/api';
@@ -42,16 +43,19 @@ import {
   autoMap,
   buildRows,
   columnName,
+  customImportFields,
   fieldLabel,
   findOversizedCell,
   IMPORT_INVALIDATES,
   IMPORT_MAX_CELL,
   importFields,
   missingRequired,
+  requiredCustomFields,
   sampleValues,
   templateCsv,
   templateFilename,
   type ColumnMapping,
+  type ImportCustomField,
 } from './import-utils';
 
 type Step = 'upload' | 'map' | 'options' | 'review' | 'done';
@@ -102,6 +106,7 @@ function ImportWizard({
 }) {
   const qc = useQueryClient();
   const labels = DATA_RESOURCE_LABELS[resource];
+  const customFields = useCustomFieldList(resource);
   const [step, setStep] = useState<Step>('upload');
   const [direction, setDirection] = useState(1);
   const [fileName, setFileName] = useState('');
@@ -149,7 +154,7 @@ function ImportWizard({
     const oversized = findOversizedCell(rows);
     if (oversized) {
       setError(
-        `Row ${oversized.row + 1} has a ${fieldLabel(resource, oversized.field)} longer than ${formatNumber(IMPORT_MAX_CELL)} characters. Shorten it and upload the file again.`,
+        `Row ${oversized.row + 1} has a ${fieldLabel(resource, oversized.field, customFields)} longer than ${formatNumber(IMPORT_MAX_CELL)} characters. Shorten it and upload the file again.`,
       );
       return;
     }
@@ -195,10 +200,11 @@ function ImportWizard({
       content = (
         <UploadStep
           resource={resource}
+          customFields={customFields}
           onParsed={(file, parsed) => {
             setFileName(file.name);
             setCsv(parsed);
-            setMapping(autoMap(resource, parsed.headers));
+            setMapping(autoMap(resource, parsed.headers, customFields));
             setPreview(null);
             go('map');
           }}
@@ -209,6 +215,7 @@ function ImportWizard({
       content = csv && (
         <MapStep
           resource={resource}
+          customFields={customFields}
           fileName={fileName}
           csv={csv}
           mapping={mapping}
@@ -258,7 +265,9 @@ function ImportWizard({
       );
       break;
     case 'review':
-      content = preview && <ReviewStep resource={resource} result={preview} rows={rows} />;
+      content = preview && (
+        <ReviewStep resource={resource} customFields={customFields} result={preview} rows={rows} />
+      );
       footer = (
         <>
           <Button
@@ -278,7 +287,9 @@ function ImportWizard({
       );
       break;
     case 'done':
-      content = result && <DoneStep resource={resource} result={result} rows={rows} />;
+      content = result && (
+        <DoneStep resource={resource} customFields={customFields} result={result} rows={rows} />
+      );
       footer = (
         <Button className="ml-auto" onClick={onClose}>
           Done
@@ -405,9 +416,11 @@ function Stepper({ step }: { step: Step }) {
 
 function UploadStep({
   resource,
+  customFields,
   onParsed,
 }: {
   resource: DataResource;
+  customFields: readonly ImportCustomField[];
   onParsed: (file: File, csv: ParsedCsv) => void;
 }) {
   const inputId = useId();
@@ -532,7 +545,7 @@ function UploadStep({
           leftIcon={<Download className="size-3.5" />}
           onClick={() =>
             saveBlob(
-              new Blob([`\uFEFF${templateCsv(resource)}`], { type: 'text/csv;charset=utf-8' }),
+              new Blob([`\uFEFF${templateCsv(resource, customFields)}`], { type: 'text/csv;charset=utf-8' }),
               templateFilename(resource),
             )
           }
@@ -548,6 +561,7 @@ function UploadStep({
 
 function MapStep({
   resource,
+  customFields,
   fileName,
   csv,
   mapping,
@@ -556,6 +570,7 @@ function MapStep({
   onChangeFile,
 }: {
   resource: DataResource;
+  customFields: readonly ImportCustomField[];
   fileName: string;
   csv: ParsedCsv;
   mapping: ColumnMapping;
@@ -564,8 +579,21 @@ function MapStep({
   onChangeFile: () => void;
 }) {
   const fields = importFields(resource);
+  const custom = useMemo(() => customImportFields(resource, customFields), [resource, customFields]);
   const mappedCount = mapping.filter(Boolean).length;
   const required = useMemo(() => missingRequired(resource, []), [resource]);
+  const requiredCustom = requiredCustomFields(resource, mapping, customFields);
+  const customMissing = requiredCustom.filter((f) => !f.mapped).map((f) => f.label);
+  const { plural } = DATA_RESOURCE_LABELS[resource];
+  const option = (key: string, label: string, column: number) => {
+    const elsewhere = mapping.some((k, j) => k === key && j !== column);
+    return (
+      <option key={key} value={key}>
+        {label}
+        {elsewhere ? ' (move here)' : ''}
+      </option>
+    );
+  };
 
   return (
     <div className="flex flex-col gap-4">
@@ -598,11 +626,13 @@ function MapStep({
       ))}
 
       <div className="flex flex-wrap items-center gap-2">
-        {required.map((group) => {
-          const met = !missing.includes(group);
+        {[
+          ...required.map((group) => ({ id: group, label: group, met: !missing.includes(group) })),
+          ...requiredCustom.map((f) => ({ id: f.key, label: f.label, met: f.mapped })),
+        ].map(({ id, label: group, met }) => {
           return (
             <span
-              key={group}
+              key={id}
               className={cn(
                 'inline-flex h-7 items-center gap-1.5 rounded-full border px-2.5 text-xs font-medium transition-colors duration-200',
                 met
@@ -630,7 +660,9 @@ function MapStep({
         <ul className="divide-y divide-border">
           {csv.headers.map((header, i) => {
             const key = mapping[i] ?? null;
-            const field = key ? fields.find((f) => f.key === key) : undefined;
+            const field = key
+              ? (fields.find((f) => f.key === key) ?? custom.find((f) => f.key === key))
+              : undefined;
             const samples = sampleValues(csv.rows, header);
             return (
               <li
@@ -670,15 +702,20 @@ function MapStep({
                     className={cn('h-8 text-[13px]', !key && 'text-fg-muted')}
                   >
                     <option value="">Don't import</option>
-                    {fields.map((f) => {
-                      const elsewhere = mapping.some((k, j) => k === f.key && j !== i);
-                      return (
-                        <option key={f.key} value={f.key}>
-                          {f.label}
-                          {elsewhere ? ' (move here)' : ''}
-                        </option>
-                      );
-                    })}
+                    {custom.length > 0 ? (
+                      <>
+                        <optgroup label="Standard fields">
+                          {fields.map((f) => option(f.key, f.label, i))}
+                        </optgroup>
+                        <optgroup label="Custom fields">
+                          {custom.map((f) =>
+                            option(f.key, f.required ? `${f.label} (required)` : f.label, i),
+                          )}
+                        </optgroup>
+                      </>
+                    ) : (
+                      fields.map((f) => option(f.key, f.label, i))
+                    )}
                   </NativeSelect>
                   {field?.hint && <p className="mt-1 text-[11px] text-fg-subtle">{field.hint}</p>}
                 </div>
@@ -697,6 +734,18 @@ function MapStep({
             className="text-xs text-fg-muted"
           >
             Map a column to <span className="font-medium text-fg">{missing.join(', ')}</span> to continue.
+          </motion.p>
+        )}
+        {missing.length === 0 && customMissing.length > 0 && (
+          <motion.p
+            key="custom-required"
+            initial={{ opacity: 0, height: 0 }}
+            animate={{ opacity: 1, height: 'auto' }}
+            exit={{ opacity: 0, height: 0 }}
+            className="text-xs text-fg-muted"
+          >
+            New {plural} need <span className="font-medium text-fg">{customMissing.join(', ')}</span>. Without
+            a column for {customMissing.length === 1 ? 'it' : 'them'}, only existing {plural} can be updated.
           </motion.p>
         )}
       </AnimatePresence>
@@ -875,10 +924,12 @@ function Callout({ tone, children }: { tone: 'warning' | 'danger'; children: Rea
 
 function IssuesTable({
   resource,
+  customFields,
   issues,
   rows,
 }: {
   resource: DataResource;
+  customFields: readonly ImportCustomField[];
   issues: ImportRowIssue[];
   rows: Record<string, string>[];
 }) {
@@ -909,7 +960,9 @@ function IssuesTable({
               return (
                 <tr key={`${issue.row}-${issue.field ?? ''}-${i}`} className="align-top">
                   <td className="px-3 py-2 font-mono text-xs text-fg-muted tabular">{issue.row + 1}</td>
-                  <td className="px-3 py-2 text-fg-muted">{fieldLabel(resource, issue.field)}</td>
+                  <td className="px-3 py-2 text-fg-muted">
+                    {fieldLabel(resource, issue.field, customFields)}
+                  </td>
                   <td className="px-3 py-2">
                     <span className="break-words text-fg">{issue.message}</span>
                     {value && (
@@ -931,10 +984,12 @@ function IssuesTable({
 
 function ReviewStep({
   resource,
+  customFields,
   result,
   rows,
 }: {
   resource: DataResource;
+  customFields: readonly ImportCustomField[];
   result: ImportResult;
   rows: Record<string, string>[];
 }) {
@@ -957,7 +1012,7 @@ function ReviewStep({
           options, and check again.
         </Callout>
       )}
-      <IssuesTable resource={resource} issues={result.issues} rows={rows} />
+      <IssuesTable resource={resource} customFields={customFields} issues={result.issues} rows={rows} />
       {writes > 0 && result.issues.length > 0 && (
         <p className="text-xs text-fg-subtle">
           Rows with problems are left out; the other {plural} import normally.
@@ -969,10 +1024,12 @@ function ReviewStep({
 
 function DoneStep({
   resource,
+  customFields,
   result,
   rows,
 }: {
   resource: DataResource;
+  customFields: readonly ImportCustomField[];
   result: ImportResult;
   rows: Record<string, string>[];
 }) {
@@ -1006,7 +1063,7 @@ function DoneStep({
           {w}
         </Callout>
       ))}
-      <IssuesTable resource={resource} issues={result.issues} rows={rows} />
+      <IssuesTable resource={resource} customFields={customFields} issues={result.issues} rows={rows} />
     </div>
   );
 }

@@ -14,13 +14,20 @@ import type {
   Paginated,
 } from '@rankone/shared';
 import { ApiError } from '../../lib/errors.js';
-import { escapeRegex, parseSort } from '../../lib/http.js';
+import { escapeRegex } from '../../lib/http.js';
 import { assertWithinLimit } from '../../lib/plan.js';
 import { deleteAttachedWork } from '../access/cascade.js';
 import { assertActiveMember, linkableCompany } from '../access/related.js';
 import { and as andFilters, leadScope as scopeFor } from '../access/scope.js';
 import { listActivity, recordActivity, type ActivityInput } from '../activity/activity.service.js';
 import type { Principal } from '../auth/principal.js';
+import {
+  checkCustomFieldValues,
+  customFieldListFilter,
+  customFieldUpdate,
+  sortFor,
+  storedValues,
+} from '../customFields/values.js';
 import { getOrgSettings } from '../organizations/organizations.service.js';
 import { fullName } from '../users/user.mapper.js';
 import { LEAD_POPULATE, toLeadDTO, type PopulatedLead } from './lead.mapper.js';
@@ -173,7 +180,11 @@ export async function leadListFilter(
   principal: Principal,
   query: Omit<LeadListQuery, 'page' | 'limit'>,
 ): Promise<Filter> {
-  return and(await leadScope(principal), listFilters(query));
+  return and(
+    await leadScope(principal),
+    listFilters(query),
+    (await customFieldListFilter(principal.orgId, 'leads', query.cf)) as Filter,
+  );
 }
 
 export async function listLeads(principal: Principal, query: LeadListQuery): Promise<Paginated<LeadDTO>> {
@@ -181,7 +192,7 @@ export async function listLeads(principal: Principal, query: LeadListQuery): Pro
   const [totalResults, leads] = await Promise.all([
     Lead.countDocuments(filter),
     Lead.find(filter)
-      .sort(parseSort(query.sortBy))
+      .sort(sortFor(query.sortBy))
       .skip((query.page - 1) * query.limit)
       .limit(query.limit)
       .populate(LEAD_POPULATE)
@@ -202,7 +213,11 @@ export async function getLead(principal: Principal, id: string): Promise<LeadDTO
 
 export async function boardLeads(principal: Principal, query: LeadBoardQuery): Promise<LeadBoardResponse> {
   const { leadStatuses } = await getOrgSettings(principal.orgId);
-  const filter = and(await leadScope(principal), listFilters(query));
+  const filter = and(
+    await leadScope(principal),
+    listFilters(query),
+    (await customFieldListFilter(principal.orgId, 'leads', query.cf)) as Filter,
+  );
 
   const [totals, columns] = await Promise.all([
     Lead.aggregate<{ _id: string; total: number; totalValue: number }>([
@@ -249,6 +264,9 @@ export async function createLead(principal: Principal, input: LeadCreate): Promi
   await assertValidStatus(principal, status);
   await assertAssignable(input.ownerId);
   const company = await resolveCompanyFields(principal, input);
+  const customFields = storedValues(
+    await checkCustomFieldValues(principal.orgId, 'leads', input.customFields, 'create'),
+  );
 
   const ownerId =
     input.ownerId !== undefined ? input.ownerId : principal.impersonating ? null : principal.userId;
@@ -257,6 +275,7 @@ export async function createLead(principal: Principal, input: LeadCreate): Promi
     lead = await Lead.create({
       ...input,
       ...company,
+      customFields,
       status,
       ownerId,
       rank: await topRank(status),
@@ -282,6 +301,14 @@ export async function createLead(principal: Principal, input: LeadCreate): Promi
 export async function updateLead(principal: Principal, id: string, input: LeadUpdate): Promise<LeadDTO> {
   const lead = await Lead.findOne(and({ _id: id }, await leadScope(principal)));
   if (!lead) throw ApiError.notFound('Lead');
+  const { customFields: customInput, ...fields } = input;
+  const customValues = await checkCustomFieldValues(
+    principal.orgId,
+    'leads',
+    customInput,
+    'update',
+    lead.get('customFields'),
+  );
 
   if (input.status !== undefined && input.status !== lead.status) {
     await assertValidStatus(principal, input.status);
@@ -289,8 +316,8 @@ export async function updateLead(principal: Principal, id: string, input: LeadUp
   }
   if (input.ownerId !== undefined) await assertAssignable(input.ownerId);
   const patch: Record<string, unknown> = {
-    ...input,
-    ...(await resolveCompanyFields(principal, input, lead)),
+    ...fields,
+    ...(await resolveCompanyFields(principal, fields, lead)),
   };
 
   const changes: Record<string, { from: unknown; to: unknown }> = {};
@@ -299,6 +326,8 @@ export async function updateLead(principal: Principal, id: string, input: LeadUp
     const after = normalise(value);
     if (JSON.stringify(before) !== JSON.stringify(after)) changes[key] = { from: before, to: after };
   }
+  const custom = customFieldUpdate(lead.get('customFields'), customValues);
+  Object.assign(changes, custom.changes);
   if (!Object.keys(changes).length) return getScoped(principal, id);
 
   lead.set(patch);
@@ -310,6 +339,8 @@ export async function updateLead(principal: Principal, id: string, input: LeadUp
       throw ApiError.conflict('A lead with this email already exists', { field: 'email' });
     throw err;
   }
+  // Custom fields go in their own key-by-key update (see customFieldUpdate).
+  if (custom.update) await Lead.updateOne({ _id: lead._id }, custom.update);
 
   const label = fullName(lead);
   const base = {

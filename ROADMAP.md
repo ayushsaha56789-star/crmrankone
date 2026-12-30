@@ -34,7 +34,8 @@ Built in phases, following the CRM blueprint. ✅ done · 🟡 in progress · �
 - ✅ CSV export of any filtered list (formula-safe, audited)
 - ✅ Saved views (private or shared with the team) on leads, companies and contacts
 - ⬜ Excel (.xlsx) import
-- ⬜ Custom fields, per-user column layouts
+- ✅ Custom fields on leads, companies and contacts: 11 types (text, long text, number, currency, date, checkbox, dropdown, multi-select, link, email, phone), required fields, help text, drag-to-reorder; values on forms, inline-editable on records, in the timeline, filters, sorting, CSV import and export
+- ✅ Per-user column layouts: pick, hide and reorder columns (built-in and custom) on every list, saved to the account
 
 ## Phase 3 — Deals ⬜
 

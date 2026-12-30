@@ -7,6 +7,7 @@ import { Checkbox } from '@/components/ui/checkbox';
 import { Field } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/menu';
+import { CustomFieldFilters } from '@/features/custom-fields/CustomFieldFilters';
 import { useOwnerOptions } from '@/features/settings/api';
 import { useDebounce } from '@/hooks/useDebounce';
 import { useAuth } from '@/lib/auth-store';
@@ -214,7 +215,7 @@ export function LeadFilterBar({
   ];
 
   return (
-    <div className="flex flex-col gap-3 lg:flex-row lg:items-center">
+    <div className="flex flex-col gap-3 lg:flex-row lg:items-start">
       <div className="w-full lg:w-72">
         <Input
           type="search"
@@ -232,7 +233,7 @@ export function LeadFilterBar({
           }
         />
       </div>
-      <div className="flex flex-1 flex-wrap items-center gap-2">
+      <div className="flex flex-1 flex-wrap items-center gap-2 lg:py-0.5">
         {showStatus && (
           <MultiFilter
             label="Status"
@@ -269,6 +270,7 @@ export function LeadFilterBar({
             onChange={(createdFrom, createdTo) => update({ createdFrom, createdTo })}
           />
         )}
+        <CustomFieldFilters resource="leads" value={filters.cf} onChange={(cf) => update({ cf })} />
         <AnimatePresence>
           {activeCount > 0 && (
             <motion.div
@@ -283,7 +285,7 @@ export function LeadFilterBar({
           )}
         </AnimatePresence>
       </div>
-      {trailing && <div className="flex items-center gap-2">{trailing}</div>}
+      {trailing && <div className="flex items-center gap-2 lg:py-0.5">{trailing}</div>}
     </div>
   );
 }

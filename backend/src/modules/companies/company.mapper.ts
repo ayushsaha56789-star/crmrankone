@@ -26,6 +26,7 @@ export function toCompanyDTO(
     city: company.city ?? null,
     country: company.country ?? null,
     description: company.description ?? null,
+    customFields: { ...(company.customFields ?? {}) },
     tags: company.tags ?? [],
     owner: toUserRef(company.ownerId),
     leadCount: counts.leads,

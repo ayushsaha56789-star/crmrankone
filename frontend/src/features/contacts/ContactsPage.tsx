@@ -8,9 +8,11 @@ import { EmptyState } from '@/components/ui/empty-state';
 import { Input } from '@/components/ui/input';
 import { PageHeader } from '@/components/ui/page-header';
 import { useCompanies } from '@/features/companies/api';
+import { CustomFieldFilters } from '@/features/custom-fields/CustomFieldFilters';
 import { DataMenu, ImportButton } from '@/features/data-transfer/DataMenu';
 import { MultiFilter, type FilterOption } from '@/features/leads/LeadFilters';
 import { Pagination } from '@/features/leads/LeadTable';
+import { ColumnsMenu } from '@/features/list-layout/ColumnsMenu';
 import { useOwnerOptions } from '@/features/settings/api';
 import { SavedViewsBar } from '@/features/views/SavedViewsBar';
 import { useDebounce } from '@/hooks/useDebounce';
@@ -67,7 +69,7 @@ function ContactFilterBar({
   const tagOptions = [...new Set([...tags, ...filters.tag])].map((t) => ({ value: t, label: `#${t}` }));
 
   return (
-    <div className="flex flex-col gap-3 lg:flex-row lg:items-center">
+    <div className="flex flex-col gap-3 lg:flex-row lg:items-start">
       <div className="w-full lg:w-72">
         <Input
           type="search"
@@ -85,7 +87,7 @@ function ContactFilterBar({
           }
         />
       </div>
-      <div className="flex flex-1 flex-wrap items-center gap-2">
+      <div className="flex flex-1 flex-wrap items-center gap-2 lg:py-0.5">
         {canCompanies && (
           <MultiFilter
             label="Company"
@@ -110,6 +112,7 @@ function ContactFilterBar({
           searchable={tagOptions.length > 8}
           emptyText="No tags on contacts yet"
         />
+        <CustomFieldFilters resource="contacts" value={filters.cf} onChange={(cf) => update({ cf })} />
         <AnimatePresence>
           {activeCount > 0 && (
             <motion.div
@@ -123,6 +126,9 @@ function ContactFilterBar({
             </motion.div>
           )}
         </AnimatePresence>
+      </div>
+      <div className="flex items-center gap-2 lg:py-0.5">
+        <ColumnsMenu resource="contacts" />
       </div>
     </div>
   );

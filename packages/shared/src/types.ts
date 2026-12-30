@@ -1,4 +1,5 @@
 import type { CompanySize } from './companies.js';
+import type { CustomFieldValues } from './customFields.js';
 import type { DataResource, SearchType } from './data.js';
 import type { FileCategory } from './files.js';
 import type { LeadSource, LeadStatusDef } from './leads.js';
@@ -189,6 +190,8 @@ export interface LeadDTO {
   description: string | null;
   rank: number;
   lastActivityAt: string | null;
+  /** Values of the workspace's custom fields. Empty fields are left out. */
+  customFields: CustomFieldValues;
   createdBy: UserRef | null;
   createdAt: string;
   updatedAt: string;
@@ -282,6 +285,8 @@ export interface CompanyDTO {
   /** Contacts at this company that the caller can see. */
   contactCount: number;
   lastActivityAt: string | null;
+  /** Values of the workspace's custom fields. Empty fields are left out. */
+  customFields: CustomFieldValues;
   createdBy: UserRef | null;
   createdAt: string;
   updatedAt: string;
@@ -313,6 +318,8 @@ export interface ContactDTO {
   tags: string[];
   owner: UserRef | null;
   lastActivityAt: string | null;
+  /** Values of the workspace's custom fields. Empty fields are left out. */
+  customFields: CustomFieldValues;
   createdBy: UserRef | null;
   createdAt: string;
   updatedAt: string;

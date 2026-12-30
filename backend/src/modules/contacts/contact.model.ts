@@ -1,4 +1,5 @@
 import { model, Schema, type Types } from 'mongoose';
+import type { CustomFieldValues } from '@rankone/shared';
 import { tenantPlugin } from '../../db/tenantPlugin.js';
 
 /** A person at a company you work with, who isn't a lead you're selling to. */
@@ -17,6 +18,8 @@ export interface ContactDoc {
   city: string | null;
   country: string | null;
   description: string | null;
+  /** Values of the workspace's custom fields, by field key. Empty values are absent. */
+  customFields?: CustomFieldValues;
   tags: string[];
   ownerId: Types.ObjectId | null;
   lastActivityAt: Date | null;
@@ -40,6 +43,9 @@ const contactSchema = new Schema<ContactDoc>(
     city: { type: String, default: null },
     country: { type: String, default: null },
     description: { type: String, default: null },
+    // No default on purpose: a defaulted {} makes Mongoose $unset the whole object on
+    // unrelated saves. Values are written key by key (see customFields/values.ts).
+    customFields: { type: Schema.Types.Mixed },
     tags: { type: [String], default: [] },
     ownerId: { type: Schema.Types.ObjectId, ref: 'User', default: null },
     lastActivityAt: { type: Date, default: null },
@@ -50,6 +56,8 @@ const contactSchema = new Schema<ContactDoc>(
 );
 
 contactSchema.plugin(tenantPlugin);
+// Filters and sorts on any custom field (MongoDB 7+ compound wildcard index).
+contactSchema.index({ orgId: 1, 'customFields.$**': 1 });
 contactSchema.index({ orgId: 1, createdAt: -1 });
 contactSchema.index({ orgId: 1, lastName: 1, firstName: 1 });
 contactSchema.index({ orgId: 1, ownerId: 1, createdAt: -1 });

@@ -4,8 +4,10 @@ import { runInTenant } from '../src/lib/context.js';
 import { TenantIsolationError } from '../src/lib/errors.js';
 import { Company } from '../src/modules/companies/company.model.js';
 import { Contact } from '../src/modules/contacts/contact.model.js';
+import { CustomField } from '../src/modules/customFields/customField.model.js';
 import { StoredFile } from '../src/modules/files/file.model.js';
 import { Lead } from '../src/modules/leads/lead.model.js';
+import { ListLayout } from '../src/modules/listLayouts/listLayout.model.js';
 import { Note } from '../src/modules/notes/note.model.js';
 import { Task } from '../src/modules/tasks/task.model.js';
 import { User } from '../src/modules/users/user.model.js';
@@ -137,6 +139,61 @@ describe('tenant isolation (HTTP)', () => {
     expect(String(exported.text)).not.toContain('Bravo');
   });
 
+  it('keeps custom fields and list layouts inside the workspace', async () => {
+    const fieldB = await api()
+      .post('/v1/custom-fields')
+      .set(bearer(orgB))
+      .send({ resource: 'leads', label: 'Secret tier', type: 'select', options: [{ label: 'Gold' }] });
+    expect(fieldB.status).toBe(201);
+    const id = fieldB.body.id as string;
+    await api()
+      .patch(`/v1/leads/${leadB.id}`)
+      .set(bearer(orgB))
+      .send({ customFields: { secret_tier: 'gold' } });
+    await api()
+      .put('/v1/list-layouts/leads')
+      .set(bearer(orgB))
+      .send({ columns: ['name', 'cf.secret_tier'] });
+
+    expect((await api().get('/v1/custom-fields').set(bearer(orgA))).body).toEqual([]);
+    expect((await api().get(`/v1/custom-fields/${id}/usage`).set(bearer(orgA))).status).toBe(404);
+    expect(
+      (await api().patch(`/v1/custom-fields/${id}`).set(bearer(orgA)).send({ label: 'Mine' })).status,
+    ).toBe(404);
+    expect((await api().delete(`/v1/custom-fields/${id}`).set(bearer(orgA))).status).toBe(404);
+    expect(
+      (
+        await api()
+          .put('/v1/custom-fields/order')
+          .set(bearer(orgA))
+          .send({ resource: 'leads', ids: [id] })
+      ).status,
+    ).toBe(400);
+    // Another workspace's field keys mean nothing here.
+    const write = await api()
+      .post('/v1/leads')
+      .set(bearer(orgA))
+      .send({ firstName: 'X', customFields: { secret_tier: 'gold' } });
+    expect(write.status).toBe(400);
+    expect(
+      (
+        await api()
+          .put('/v1/list-layouts/leads')
+          .set(bearer(orgA))
+          .send({ columns: ['cf.secret_tier'] })
+      ).status,
+    ).toBe(400);
+    expect((await api().get('/v1/list-layouts/leads').set(bearer(orgA))).body.columns).toBeNull();
+    const filtered = await api().get('/v1/leads').query({ cf: 'secret_tier:set' }).set(bearer(orgA));
+    expect(filtered.body.results.map((l: { id: string }) => l.id)).not.toContain(leadB.id);
+
+    // B's own data is intact.
+    expect((await api().get(`/v1/custom-fields/${id}/usage`).set(bearer(orgB))).body).toEqual({
+      records: 1,
+      options: { gold: 1 },
+    });
+  });
+
   it('cannot assign a lead to a member of another workspace', async () => {
     const res = await api()
       .post('/v1/leads')
@@ -187,6 +244,16 @@ describe('tenant plugin (data layer)', () => {
       'SavedView',
       () => SavedView.find(),
       () => SavedView.create({ resource: 'leads', name: 'X', query: '', ownerId: new Types.ObjectId() }),
+    ],
+    [
+      'CustomField',
+      () => CustomField.find(),
+      () => CustomField.create({ resource: 'leads', key: 'x', label: 'X', type: 'text' }),
+    ],
+    [
+      'ListLayout',
+      () => ListLayout.find(),
+      () => ListLayout.create({ resource: 'leads', userId: new Types.ObjectId(), columns: ['name'] }),
     ],
   ])('fails closed for %s too', async (_name, read, write) => {
     await expect(read()).rejects.toBeInstanceOf(TenantIsolationError);

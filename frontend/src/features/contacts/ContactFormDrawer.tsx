@@ -1,7 +1,7 @@
 import { zodResolver } from '@hookform/resolvers/zod';
-import { contactCreateSchema, type CompanyRef, type ContactDTO } from '@rankone/shared';
+import { contactCreateSchema, type CompanyRef, type ContactDTO, type CustomFieldDTO } from '@rankone/shared';
 import { AtSign, Building2, Link as LinkIcon, Phone, Smartphone } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Controller, useForm, useWatch } from 'react-hook-form';
 import { useNavigate } from 'react-router';
 import { toast } from 'sonner';
@@ -11,6 +11,14 @@ import { Drawer } from '@/components/ui/dialog';
 import { Field } from '@/components/ui/field';
 import { Input, NativeSelect, Textarea } from '@/components/ui/input';
 import { CompanyCombobox } from '@/features/companies/CompanyCombobox';
+import { useCustomFieldList } from '@/features/custom-fields/api';
+import { CustomFieldsFormSection } from '@/features/custom-fields/CustomFieldsFormSection';
+import {
+  customFieldDefaults,
+  customFieldErrorNames,
+  omitEmptyCustomFields,
+  withCustomFields,
+} from '@/features/custom-fields/form';
 import { TagInput } from '@/features/leads/TagInput';
 import { useOwnerOptions } from '@/features/settings/api';
 import { usePermission } from '@/hooks/usePermission';
@@ -51,6 +59,7 @@ function toDefaults(
   company: CompanyRef | null,
   initialName: string,
   meId: string | undefined,
+  customFields: readonly CustomFieldDTO[] = [],
 ): FormInput {
   const name = splitFullName(initialName);
   return {
@@ -68,6 +77,7 @@ function toDefaults(
     description: contact?.description ?? '',
     tags: contact?.tags ?? [],
     ownerId: contact ? (contact.owner?.id ?? null) : (meId ?? null),
+    customFields: customFieldDefaults(customFields, contact?.customFields),
   };
 }
 
@@ -80,6 +90,17 @@ export function ContactFormDrawer() {
   const create = useCreateContact();
   const update = useUpdateContact();
   const editing = contact !== null;
+  const customFields = useCustomFieldList('contacts');
+  const resolver = useMemo(
+    () =>
+      withCustomFields(
+        zodResolver(contactCreateSchema),
+        customFields,
+        contact ? 'update' : 'create',
+        contact?.customFields,
+      ),
+    [customFields, contact],
+  );
   // The combobox shows a name; the form only stores the linked company's id.
   const [companyText, setCompanyText] = useState('');
   // Refill the company text each time the drawer opens (state adjusted during render, not in an effect).
@@ -97,29 +118,29 @@ export function ContactFormDrawer() {
     setError,
     formState: { errors, isDirty },
   } = useForm<FormInput, unknown, FormOutput>({
-    resolver: zodResolver(contactCreateSchema),
+    resolver,
     defaultValues: toDefaults(null, null, '', meId),
   });
 
   useEffect(() => {
     if (!open) return;
-    reset(toDefaults(contact, company, initialName, meId));
-  }, [open, contact, company, initialName, meId, reset]);
+    reset(toDefaults(contact, company, initialName, meId, customFields));
+  }, [open, contact, company, initialName, meId, customFields, reset]);
 
   const companyId = useWatch({ control, name: 'companyId' });
   const unlinkedCompany = companyText.trim() !== '' && !companyId;
   const submitting = create.isPending || update.isPending;
 
   const onSubmit = handleSubmit(async (values) => {
+    const body = omitEmptyCustomFields({ ...values });
     try {
       if (contact) {
-        const body: Record<string, unknown> = { ...values };
         // Leave an unchanged company link alone, even if it has since moved out of the caller's scope.
         if ((values.companyId ?? null) === (contact.company?.id ?? null)) delete body.companyId;
         await update.mutateAsync({ id: contact.id, body });
         toast.success('Contact updated');
       } else {
-        const created = await create.mutateAsync(values);
+        const created = await create.mutateAsync(body);
         toast.success(`${created.fullName} added`, {
           action: { label: 'Open', onClick: () => navigate(`/contacts/${created.id}`) },
         });
@@ -130,7 +151,7 @@ export function ContactFormDrawer() {
         setError('email', { type: 'server', message: 'Another contact already uses this email' });
         return;
       }
-      handleFormError(error, setError, FIELDS);
+      handleFormError(error, setError, [...FIELDS, ...customFieldErrorNames(customFields)]);
     }
   });
 
@@ -275,6 +296,8 @@ export function ContactFormDrawer() {
             </Field>
           </div>
         </section>
+
+        <CustomFieldsFormSection fields={customFields} control={control} errors={errors} idPrefix="contact" />
 
         <section className="space-y-4">
           <h3 className="text-xs font-semibold tracking-wide text-fg-subtle uppercase">Ownership</h3>

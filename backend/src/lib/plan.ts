@@ -26,7 +26,7 @@ export function assertFeature(plan: Plan, feature: PlanFeature): void {
   }
 }
 
-type CountedLimit = 'maxUsers' | 'maxLeads' | 'maxCustomRoles';
+type CountedLimit = 'maxUsers' | 'maxLeads' | 'maxCustomRoles' | 'maxCustomFields';
 
 export function assertWithinLimit(
   plan: Plan,

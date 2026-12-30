@@ -16,6 +16,8 @@ export interface PlanLimits {
   maxUsers: number | null;
   maxLeads: number | null;
   maxCustomRoles: number | null;
+  /** Custom fields per record type (leads, companies, contacts). */
+  maxCustomFields: number | null;
   /** File storage across the workspace, in megabytes. */
   maxStorageMb: number | null;
   aiCreditsMonthly: number | null;
@@ -38,6 +40,7 @@ export const PLAN_CATALOG: Record<Plan, PlanInfo> = {
       maxUsers: 3,
       maxLeads: 1000,
       maxCustomRoles: 0,
+      maxCustomFields: 5,
       maxStorageMb: 1024,
       aiCreditsMonthly: 50,
       features: {
@@ -58,6 +61,7 @@ export const PLAN_CATALOG: Record<Plan, PlanInfo> = {
       maxUsers: 25,
       maxLeads: 100_000,
       maxCustomRoles: 15,
+      maxCustomFields: 50,
       maxStorageMb: 100 * 1024,
       aiCreditsMonthly: 2000,
       features: {
@@ -78,6 +82,7 @@ export const PLAN_CATALOG: Record<Plan, PlanInfo> = {
       maxUsers: null,
       maxLeads: null,
       maxCustomRoles: null,
+      maxCustomFields: null,
       maxStorageMb: null,
       aiCreditsMonthly: null,
       features: {

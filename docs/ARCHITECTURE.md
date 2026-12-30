@@ -57,6 +57,15 @@ An upload is streamed by busboy into a temp file while it is hashed and counted.
 - **Export** (`/v1/exports/:resource`) takes the same query string as the list page and streams CSV from a cursor, so 50,000 rows don't sit in memory.
 - **Saved views** store a list's query string. They are re-validated against the list schema on save, so a view can never hold a filter the list itself would reject.
 
+## Custom fields and list layouts
+
+- **Definitions** (`CustomField`, one per workspace, record type and key) live in their own collection and are cached per workspace (5 min, cleared on every change), because each record write, filtered list, import and export reads them.
+- **Values** live on the record in `customFields` (a schemaless object keyed by field key). The shared `validateCustomFields` checks them against the definitions in the API and in the browser, so forms and the server report the same errors. Writes go through `customFieldUpdate`: an atomic `$set`/`$unset` of `customFields.<key>` per changed key, run with `updateOne` beside the document save. Two people editing different fields of the same record never overwrite each other. The schema deliberately has no `{}` default: Mongoose would otherwise `$unset` the whole object on unrelated saves of records without values.
+- **Lists** filter with `cf=key:op:value` (parsed per type into Mongo conditions) and sort with `sortBy=cf.<key>:dir`. A compound wildcard index (`{ orgId: 1, 'customFields.$**': 1 }`, MongoDB 7+) serves both.
+- **Removing** an option or a field clears its values from every record (`updateMany` without touching `updatedAt`) and drops deleted fields from list layouts, so there is never orphaned data.
+- **Tokens**: a custom field is `cf.<key>` in sort fields, list columns and activity changes, and `cf:<key>` in import rows (request bodies can't have dotted keys). Activity changes are stored with `cf:` too and mapped back to `cf.`, so no stored field name contains a dot.
+- **List layouts** (`ListLayout`, one per person and list) hold column keys in order. `resolveListColumns` (shared) drops deleted custom fields and keeps the name column first; without a layout the defaults are the built-in columns marked `defaultVisible` plus fields marked `showInList`.
+
 ## Built-in roles stay current
 
 System roles are copied into each workspace when it is created. When a release adds permissions (contacts, imports and exports in Phase 2), `syncSystemRoles()` runs at startup and updates every workspace's built-in roles from the templates in `packages/shared/src/roles.ts`. Custom roles are never touched.
@@ -103,3 +112,4 @@ Data **scope** (own / team / org) is a second, independent filter applied by ser
 | Kanban order array on the pipeline doc                  | Fractional `rank` per lead + auto-rebalance                     | No write contention on one big document                  |
 | Express 4 + `catchAsync`                                | Express 5 native async errors, `simple` query parser            | Less boilerplate; no nested-object query injection       |
 | Angular 16 + CoreUI                                     | React 19 + Tailwind 4 + Motion                                  | Modern animated UI, same ecosystem as the marketing site |
+| Custom fields validated loosely, saved as whole objects | One shared validator (API + UI), key-by-key atomic writes       | Same errors everywhere; no lost concurrent edits         |

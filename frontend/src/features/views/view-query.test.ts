@@ -63,3 +63,36 @@ describe('applyViewQuery', () => {
     expect(applyViewQuery(new URLSearchParams(), 'page=9&view=board&tag=vip').toString()).toBe('tag=vip');
   });
 });
+
+describe('custom field filters in views', () => {
+  const tier = 'tier:in:gold%7Csilver';
+  const notes = 'notes:contains:a%2C%20b'; // "a, b" stays one filter: its comma is encoded
+
+  it('keeps cf filters, sorted, and treats the same set in another order as equal', () => {
+    const a = normalizeViewQuery(new URLSearchParams({ cf: `${tier},budget:gte:1000` }), 'leads');
+    const b = normalizeViewQuery(new URLSearchParams({ cf: `budget:gte:1000,${tier},${tier}` }), 'leads');
+    expect(a).toBe(b);
+    expect(new URLSearchParams(a).get('cf')).toBe(`budget:gte:1000,${tier}`);
+  });
+
+  it('keeps a custom-field sort', () => {
+    expect(new URLSearchParams(normalizeViewQuery('sortBy=cf.budget:desc', 'leads')).get('sortBy')).toBe(
+      'cf.budget:desc',
+    );
+  });
+
+  it('round-trips through a saved view without changing a filter', () => {
+    const url = new URLSearchParams({
+      cf: `${notes},newsletter:eq:true`,
+      sortBy: 'cf.renewal:asc',
+      page: '3',
+    });
+    const saved = normalizeViewQuery(url, 'contacts');
+    const applied = applyViewQuery(new URLSearchParams('limit=50'), saved);
+    expect(applied.get('cf')?.split(',').sort()).toEqual([notes, 'newsletter:eq:true'].sort());
+    expect(applied.get('sortBy')).toBe('cf.renewal:asc');
+    expect(applied.get('page')).toBeNull();
+    expect(normalizeViewQuery(applied, 'contacts')).toBe(saved);
+    expect(hasViewFilters(applied, 'contacts')).toBe(true);
+  });
+});

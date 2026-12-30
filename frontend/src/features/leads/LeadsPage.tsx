@@ -10,6 +10,7 @@ import { EmptyState } from '@/components/ui/empty-state';
 import { PageHeader } from '@/components/ui/page-header';
 import { Segmented } from '@/components/ui/tabs';
 import { DataMenu, ImportButton } from '@/features/data-transfer/DataMenu';
+import { ColumnsMenu } from '@/features/list-layout/ColumnsMenu';
 import { SavedViewsBar } from '@/features/views/SavedViewsBar';
 import { usePermission } from '@/hooks/usePermission';
 import { formatNumber } from '@/lib/utils';
@@ -104,6 +105,7 @@ export function LeadsPage() {
           activeCount={activeCount}
           showStatus={!isBoard}
           showDates={!isBoard}
+          trailing={isBoard ? undefined : <ColumnsMenu resource="leads" />}
         />
       </div>
 

@@ -195,6 +195,19 @@ export const IMPORT_FIELDS = {
 
 export type ImportFieldKey<R extends DataResource> = (typeof IMPORT_FIELDS)[R][number]['key'];
 
+/**
+ * Import rows name a custom field `cf:<key>`. (Elsewhere it's `cf.<key>`, but
+ * request bodies can't have dotted keys: the API rejects them as a NoSQL-injection guard.)
+ */
+export const IMPORT_CF_PREFIX = 'cf:';
+export const importCfField = (key: string) => `${IMPORT_CF_PREFIX}${key}`;
+/** "cf:tier" -> "tier"; null for built-in fields. */
+export function importCfKeyOf(field: string): string | null {
+  if (!field.startsWith(IMPORT_CF_PREFIX)) return null;
+  const key = field.slice(IMPORT_CF_PREFIX.length);
+  return /^[a-z][a-z0-9_]{0,39}$/.test(key) ? key : null;
+}
+
 /** At least one field of each group must be mapped (e.g. a first name or a full name). */
 export const IMPORT_REQUIRED: Record<DataResource, readonly (readonly string[])[]> = {
   leads: [['firstName', 'fullName']],

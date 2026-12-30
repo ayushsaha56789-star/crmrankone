@@ -41,6 +41,7 @@ import {
 } from '@/components/ui/menu';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Tabs } from '@/components/ui/tabs';
+import { CustomFieldsCard } from '@/features/custom-fields/CustomFieldsCard';
 import { FilesPanel } from '@/features/files/FilesPanel';
 import { NotesPanel } from '@/features/notes/NotesPanel';
 import { useOwnerOptions } from '@/features/settings/api';
@@ -179,6 +180,7 @@ export function LeadDetailPage() {
   const activity = useLeadActivity(tab === 'activity' ? id : undefined);
   const openEdit = useLeadDrawer((s) => s.openEdit);
   const remove = useDeleteLead();
+  const update = useUpdateLead();
   const canEdit = usePermission('leads:update');
   const canDelete = usePermission('leads:delete');
   const [confirmDelete, setConfirmDelete] = useState(false);
@@ -293,62 +295,72 @@ export function LeadDetailPage() {
         <FilesPanel parentType="lead" parentId={l.id} label={l.fullName} />
       ) : tab === 'overview' ? (
         <div className="grid gap-6 lg:grid-cols-3">
-          <Card className="lg:col-span-2">
-            <CardHeader>
-              <CardTitle>Details</CardTitle>
-            </CardHeader>
-            <CardContent className="pt-2">
-              <motion.dl
-                variants={staggerContainer}
-                initial="hidden"
-                animate="show"
-                className="grid gap-x-8 sm:grid-cols-2"
-              >
-                <Detail icon={<AtSign />} label="Email">
-                  {l.email && (
-                    <a href={`mailto:${l.email}`} className="text-primary hover:underline">
-                      {l.email}
-                    </a>
-                  )}
-                </Detail>
-                <Detail icon={<Phone />} label="Phone">
-                  {l.phone && (
-                    <a href={`tel:${l.phone}`} className="hover:text-primary">
-                      {l.phone}
-                    </a>
-                  )}
-                </Detail>
-                <Detail icon={<Building />} label="Company">
-                  {l.company ? (
-                    <Link to={`/companies/${l.company.id}`} className="text-primary hover:underline">
-                      {l.company.name}
-                    </Link>
-                  ) : (
-                    l.companyName
-                  )}
-                </Detail>
-                <Detail icon={<Globe />} label="Website">
-                  {l.website && (
-                    <ExternalAnchor href={l.website}>{l.website.replace(/^https?:\/\//, '')}</ExternalAnchor>
-                  )}
-                </Detail>
-                <Detail icon={<LinkIcon />} label="LinkedIn">
-                  {l.linkedinUrl && <ExternalAnchor href={l.linkedinUrl}>View profile</ExternalAnchor>}
-                </Detail>
-                <Detail icon={<MapPin />} label="Location">
-                  {[l.city, l.country].filter(Boolean).join(', ') || null}
-                </Detail>
-              </motion.dl>
-              <div className="mt-4 border-t border-border pt-4">
-                <h4 className="text-xs font-medium text-fg-subtle">Description</h4>
-                <p className="mt-1.5 text-sm leading-relaxed whitespace-pre-wrap text-fg">
-                  {l.description ?? <span className="text-fg-subtle">No notes yet.</span>}
-                </p>
-              </div>
-            </CardContent>
-          </Card>
+          <div className="min-w-0 space-y-6 lg:col-span-2">
+            <Card>
+              <CardHeader>
+                <CardTitle>Details</CardTitle>
+              </CardHeader>
+              <CardContent className="pt-2">
+                <motion.dl
+                  variants={staggerContainer}
+                  initial="hidden"
+                  animate="show"
+                  className="grid gap-x-8 sm:grid-cols-2"
+                >
+                  <Detail icon={<AtSign />} label="Email">
+                    {l.email && (
+                      <a href={`mailto:${l.email}`} className="text-primary hover:underline">
+                        {l.email}
+                      </a>
+                    )}
+                  </Detail>
+                  <Detail icon={<Phone />} label="Phone">
+                    {l.phone && (
+                      <a href={`tel:${l.phone}`} className="hover:text-primary">
+                        {l.phone}
+                      </a>
+                    )}
+                  </Detail>
+                  <Detail icon={<Building />} label="Company">
+                    {l.company ? (
+                      <Link to={`/companies/${l.company.id}`} className="text-primary hover:underline">
+                        {l.company.name}
+                      </Link>
+                    ) : (
+                      l.companyName
+                    )}
+                  </Detail>
+                  <Detail icon={<Globe />} label="Website">
+                    {l.website && (
+                      <ExternalAnchor href={l.website}>
+                        {l.website.replace(/^https?:\/\//, '')}
+                      </ExternalAnchor>
+                    )}
+                  </Detail>
+                  <Detail icon={<LinkIcon />} label="LinkedIn">
+                    {l.linkedinUrl && <ExternalAnchor href={l.linkedinUrl}>View profile</ExternalAnchor>}
+                  </Detail>
+                  <Detail icon={<MapPin />} label="Location">
+                    {[l.city, l.country].filter(Boolean).join(', ') || null}
+                  </Detail>
+                </motion.dl>
+                <div className="mt-4 border-t border-border pt-4">
+                  <h4 className="text-xs font-medium text-fg-subtle">Description</h4>
+                  <p className="mt-1.5 text-sm leading-relaxed whitespace-pre-wrap text-fg">
+                    {l.description ?? <span className="text-fg-subtle">No notes yet.</span>}
+                  </p>
+                </div>
+              </CardContent>
+            </Card>
+            <CustomFieldsCard
+              resource="leads"
+              values={l.customFields}
+              canEdit={canEdit}
+              onSave={(customFields) => update.mutateAsync({ id: l.id, body: { customFields } })}
+            />
+          </div>
 
-          <Card>
+          <Card className="lg:self-start">
             <CardHeader>
               <CardTitle>About this lead</CardTitle>
             </CardHeader>

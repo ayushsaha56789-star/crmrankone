@@ -1,5 +1,6 @@
-import type { ActivityDTO } from '@rankone/shared';
+import { cfKeyOf, type ActivityDTO, type CustomFieldDTO, type DataResource } from '@rankone/shared';
 import {
+  ArrowRight,
   ArrowRightLeft,
   Building2,
   CircleCheckBig,
@@ -16,9 +17,12 @@ import {
   UserRoundCheck,
 } from 'lucide-react';
 import { motion } from 'motion/react';
-import type { ReactNode } from 'react';
+import { useMemo, type ReactNode } from 'react';
 import { Link } from 'react-router';
-import { useLeadStatuses } from '@/features/leads/hooks';
+import { useCustomFields } from '@/features/custom-fields/api';
+import { customFieldDisplayText } from '@/features/custom-fields/format';
+import { ACTIVITY_RESOURCE } from '@/features/custom-fields/meta';
+import { useCurrency, useLeadStatuses } from '@/features/leads/hooks';
 import { cn, formatDateTime, formatRelative } from '@/lib/utils';
 
 const FIELD_LABELS: Record<string, string> = {
@@ -97,7 +101,87 @@ function entityPath(a: ActivityDTO): string | null {
   return null;
 }
 
-function useDescribe() {
+type FieldLookup = (a: ActivityDTO, key: string) => CustomFieldDTO | undefined;
+
+/** Finds the custom field an activity's `cf.<key>` change is about, by the activity's record type. */
+function useFieldLookup(): FieldLookup {
+  const { data } = useCustomFields();
+  return useMemo(() => {
+    const byResource = new Map<DataResource, Map<string, CustomFieldDTO>>();
+    for (const f of data ?? []) {
+      let map = byResource.get(f.resource);
+      if (!map) byResource.set(f.resource, (map = new Map()));
+      map.set(f.key, f);
+    }
+    return (a, key) => {
+      const resource = ACTIVITY_RESOURCE[a.entityType];
+      return resource ? byResource.get(resource)?.get(key) : undefined;
+    };
+  }, [data]);
+}
+
+/** A change's field name: built-in label, the custom field's label, or its key once the field is gone. */
+function changeLabel(a: ActivityDTO, name: string, lookup: FieldLookup): string {
+  const key = cfKeyOf(name);
+  if (key) return lookup(a, key)?.label ?? key;
+  return FIELD_LABELS[name] ?? name;
+}
+
+interface CustomFieldChange {
+  key: string;
+  label: string;
+  from: string | null;
+  to: string | null;
+}
+
+function customFieldChanges(a: ActivityDTO, lookup: FieldLookup, currency: string): CustomFieldChange[] {
+  const out: CustomFieldChange[] = [];
+  for (const [name, change] of Object.entries(a.changes ?? {})) {
+    const key = cfKeyOf(name);
+    if (!key) continue;
+    const def = lookup(a, key);
+    out.push({
+      key,
+      label: def?.label ?? key,
+      from: customFieldDisplayText(def, change?.from, currency),
+      to: customFieldDisplayText(def, change?.to, currency),
+    });
+  }
+  return out;
+}
+
+const MAX_CHANGES = 5;
+
+function CustomFieldChanges({ changes }: { changes: CustomFieldChange[] }) {
+  const shown = changes.slice(0, MAX_CHANGES);
+  return (
+    <ul className="mt-1.5 space-y-1 rounded-lg bg-surface-2/60 px-2.5 py-1.5 text-[13px]">
+      {shown.map((c) => (
+        <li key={c.key} className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-0.5">
+          <span className="text-fg-subtle">{c.label}</span>
+          {c.from !== null && (
+            <>
+              <span className="max-w-full truncate text-fg-muted line-through decoration-fg-subtle/60">
+                {c.from}
+              </span>
+              <ArrowRight aria-label="to" className="size-3 shrink-0 text-fg-subtle" />
+            </>
+          )}
+          {c.to !== null ? (
+            <span className="max-w-full truncate font-medium text-fg">{c.to}</span>
+          ) : (
+            <span className="text-fg-subtle italic">cleared</span>
+          )}
+        </li>
+      ))}
+      {changes.length > shown.length && (
+        <li className="text-xs text-fg-subtle">and {changes.length - shown.length} more</li>
+      )}
+    </ul>
+  );
+}
+
+function useDescribe(lookup: FieldLookup) {
   const { get } = useLeadStatuses();
   return (a: ActivityDTO, showEntity: boolean): ReactNode => {
     const path = entityPath(a);
@@ -142,7 +226,7 @@ function useDescribe() {
       case 'lead.updated':
       case 'company.updated':
       case 'contact.updated': {
-        const fields = [...new Set(Object.keys(a.changes ?? {}).map((k) => FIELD_LABELS[k] ?? k))].slice(
+        const fields = [...new Set(Object.keys(a.changes ?? {}).map((k) => changeLabel(a, k, lookup)))].slice(
           0,
           3,
         );
@@ -208,45 +292,51 @@ export function ActivityTimeline({
   items: ActivityDTO[];
   showEntity?: boolean;
 }) {
-  const describe = useDescribe();
+  const lookup = useFieldLookup();
+  const currency = useCurrency();
+  const describe = useDescribe(lookup);
   return (
     <ol className="relative space-y-5 before:absolute before:top-2 before:bottom-2 before:left-[15px] before:w-px before:bg-border">
-      {items.map((a, i) => (
-        <motion.li
-          key={a.id}
-          initial={{ opacity: 0, x: -6 }}
-          animate={{ opacity: 1, x: 0 }}
-          transition={{ delay: Math.min(i * 0.03, 0.4) }}
-          className="relative flex gap-3"
-        >
-          <span
-            className={cn(
-              'relative z-10 flex size-8 shrink-0 items-center justify-center rounded-full border border-border bg-surface text-fg-muted shadow-soft [&_svg]:size-3.5',
-              TONES[a.type],
-            )}
+      {items.map((a, i) => {
+        const cfChanges = customFieldChanges(a, lookup, currency);
+        return (
+          <motion.li
+            key={a.id}
+            initial={{ opacity: 0, x: -6 }}
+            animate={{ opacity: 1, x: 0 }}
+            transition={{ delay: Math.min(i * 0.03, 0.4) }}
+            className="relative flex gap-3"
           >
-            {ICONS[a.type] ?? <Pencil />}
-          </span>
-          <div className="min-w-0 pt-1.5 text-sm text-fg-muted">
-            <p>
-              <span className="font-medium text-fg">{a.actor?.fullName ?? 'System'}</span>{' '}
-              {describe(a, showEntity)}
-            </p>
-            {a.type === 'note.added' && a.detail && (
-              <p className="mt-1.5 line-clamp-2 rounded-lg border-l-2 border-primary/40 bg-surface-2/60 px-2.5 py-1.5 text-[13px] text-fg-muted">
-                {a.detail}
-              </p>
-            )}
-            <time
-              className="mt-0.5 block text-xs text-fg-subtle"
-              dateTime={a.createdAt}
-              title={formatDateTime(a.createdAt)}
+            <span
+              className={cn(
+                'relative z-10 flex size-8 shrink-0 items-center justify-center rounded-full border border-border bg-surface text-fg-muted shadow-soft [&_svg]:size-3.5',
+                TONES[a.type],
+              )}
             >
-              {formatRelative(a.createdAt)}
-            </time>
-          </div>
-        </motion.li>
-      ))}
+              {ICONS[a.type] ?? <Pencil />}
+            </span>
+            <div className="min-w-0 pt-1.5 text-sm text-fg-muted">
+              <p>
+                <span className="font-medium text-fg">{a.actor?.fullName ?? 'System'}</span>{' '}
+                {describe(a, showEntity)}
+              </p>
+              {cfChanges.length > 0 && <CustomFieldChanges changes={cfChanges} />}
+              {a.type === 'note.added' && a.detail && (
+                <p className="mt-1.5 line-clamp-2 rounded-lg border-l-2 border-primary/40 bg-surface-2/60 px-2.5 py-1.5 text-[13px] text-fg-muted">
+                  {a.detail}
+                </p>
+              )}
+              <time
+                className="mt-0.5 block text-xs text-fg-subtle"
+                dateTime={a.createdAt}
+                title={formatDateTime(a.createdAt)}
+              >
+                {formatRelative(a.createdAt)}
+              </time>
+            </div>
+          </motion.li>
+        );
+      })}
     </ol>
   );
 }
