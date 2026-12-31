@@ -1,6 +1,6 @@
 # RankOne CRM
 
-A multi-tenant B2B sales CRM: capture leads, companies and contacts, qualify them, follow up with tasks, notes and files, and close, with a fast, animated web app and a security-first API. Shape it to your business with custom fields and your own table columns, find anything with ⌘K, bring data in and out with CSV, and save the views you use every day.
+A multi-tenant B2B sales CRM: capture leads, companies and contacts, qualify them, follow up with tasks, notes and files, and close, with a fast, animated web app and a security-first API. Shape it to your business with custom fields and your own table columns, find anything with ⌘K, bring data in from CSV or Excel and out as CSV, and save the views you use every day.
 
 > Built in phases. See [ROADMAP.md](ROADMAP.md) for what's done and what's next.
 

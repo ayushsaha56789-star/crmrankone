@@ -1,7 +1,8 @@
 import { IMPORT_FIELDS } from '@rankone/shared';
 import { describe, expect, it } from 'vitest';
-import { CsvError, parseCsvText, readCsvFile } from './csv';
+import { parseCsvText, readCsvFile } from './csv';
 import { defaultExportName, exportFilters } from './export';
+import { ImportFileError } from './spreadsheet';
 import {
   assignField,
   autoMap,
@@ -150,14 +151,14 @@ describe('parseCsvText', () => {
   });
 
   it('rejects a file without column names', () => {
-    expect(() => parseCsvText('\n\n')).toThrow(CsvError);
+    expect(() => parseCsvText('\n\n')).toThrow(ImportFileError);
   });
 });
 
 describe('readCsvFile', () => {
   it('rejects spreadsheets saved in their own format', async () => {
     const file = new File(['PK\u0003\u0004binary'], 'leads.xlsx');
-    await expect(readCsvFile(file)).rejects.toThrow(/save it as CSV/i);
+    await expect(readCsvFile(file)).rejects.toThrow(/looks like a spreadsheet/i);
   });
 
   it('rejects files with headers but no rows', async () => {

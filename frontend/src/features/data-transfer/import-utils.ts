@@ -2,6 +2,7 @@ import {
   DATA_RESOURCE_LABELS,
   guessImportField,
   IMPORT_FIELDS,
+  IMPORT_MAX_ROWS,
   IMPORT_REQUIRED,
   importCfField,
   importCfKeyOf,
@@ -10,6 +11,7 @@ import {
   type ImportFieldDef,
   type Permission,
 } from '@rankone/shared';
+import { buildXlsxTemplate, type XlsxTemplateColumn } from './xlsx-write';
 
 /**
  * The field each CSV column maps to (by column index), or null for "Don't import".
@@ -248,18 +250,61 @@ export const csvLine = (cells: readonly string[]) => cells.map(csvCell).join(','
  * template has separate first and last name columns. The workspace's custom
  * fields come last, by label.
  */
-export function templateCsv(resource: DataResource, fields: readonly ImportCustomField[] = []): string {
-  const labels = [
+/** A template column: a built-in field (`field` null) or a custom field. */
+export interface TemplateColumn {
+  label: string;
+  hint?: string;
+  field: ImportCustomField | null;
+}
+
+/** The columns of a blank import template, in import order. */
+export function templateColumns(
+  resource: DataResource,
+  fields: readonly ImportCustomField[] = [],
+): TemplateColumn[] {
+  return [
     ...importFields(resource)
       .filter((f) => f.key !== 'fullName')
-      .map((f) => f.label),
+      .map((f) => ({ label: f.label, hint: f.hint, field: null })),
     // A label that reads as a built-in column would map there instead, so it's left out.
     ...ownFields(resource, fields)
       .filter((f) => guessImportField(resource, f.label) === null)
-      .map((f) => f.label),
+      .map((f) => ({ label: f.label, hint: customImportHint(f), field: f })),
   ];
-  return `${csvLine(labels)}\r\n`;
 }
 
-export const templateFilename = (resource: DataResource) =>
-  `${DATA_RESOURCE_LABELS[resource].plural}-import-template.csv`;
+export function templateCsv(resource: DataResource, fields: readonly ImportCustomField[] = []): string {
+  return `${csvLine(templateColumns(resource, fields).map((c) => c.label))}\r\n`;
+}
+
+/**
+ * The same template as an Excel workbook: dropdowns for dropdown and checkbox
+ * fields, date-formatted date columns, and each column's hint on selection.
+ */
+export function templateXlsx(resource: DataResource, fields: readonly ImportCustomField[] = []): Uint8Array {
+  const { plural } = DATA_RESOURCE_LABELS[resource];
+  const sentence = (text: string) => (/[.…!?]$/.test(text) ? text : `${text}.`);
+  const columns: XlsxTemplateColumn[] = templateColumns(resource, fields).map(({ label, hint, field }) => {
+    const required = field?.required ? `Required for new ${plural}.` : '';
+    // The dropdown only offers Yes and No, so the hint shouldn't promise more.
+    const shown = field?.type === 'checkbox' ? 'Yes or No' : hint;
+    const text = [required, shown ? sentence(shown) : ''].filter(Boolean).join(' ');
+    return {
+      header: label,
+      hint: text || undefined,
+      choices:
+        field?.type === 'select'
+          ? field.options.map((o) => o.label)
+          : field?.type === 'checkbox'
+            ? ['Yes', 'No']
+            : undefined,
+      date: field?.type === 'date',
+    };
+  });
+  return buildXlsxTemplate(plural.charAt(0).toUpperCase() + plural.slice(1), columns, {
+    rows: IMPORT_MAX_ROWS,
+  });
+}
+
+export const templateFilename = (resource: DataResource, kind: 'csv' | 'xlsx' = 'csv') =>
+  `${DATA_RESOURCE_LABELS[resource].plural}-import-template.${kind}`;

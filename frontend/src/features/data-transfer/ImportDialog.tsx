@@ -13,12 +13,14 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import {
   ArrowLeft,
   Check,
+  ChevronDown,
   CircleAlert,
   CircleCheck,
   CircleDashed,
   CloudUpload,
   Download,
   FileSpreadsheet,
+  FileText,
   RefreshCw,
   TriangleAlert,
 } from 'lucide-react';
@@ -29,6 +31,7 @@ import { Button } from '@/components/ui/button';
 import { Dialog } from '@/components/ui/dialog';
 import { Field } from '@/components/ui/field';
 import { NativeSelect } from '@/components/ui/input';
+import { Menu, MenuContent, MenuItem, MenuTrigger } from '@/components/ui/menu';
 import { useCustomFieldList } from '@/features/custom-fields/api';
 import { TagInput } from '@/features/leads/TagInput';
 import { useOwnerOptions } from '@/features/settings/api';
@@ -37,7 +40,7 @@ import { useAuth } from '@/lib/auth-store';
 import { api } from '@/lib/client';
 import { saveBlob } from '@/lib/download';
 import { cn, formatNumber } from '@/lib/utils';
-import { CsvError, readCsvFile, type ParsedCsv } from './csv';
+import { IMPORT_ACCEPT, readImportFile } from './import-file';
 import {
   assignField,
   autoMap,
@@ -54,9 +57,11 @@ import {
   sampleValues,
   templateCsv,
   templateFilename,
+  templateXlsx,
   type ColumnMapping,
   type ImportCustomField,
 } from './import-utils';
+import { ImportFileError, type ImportSheet, type ImportSource, type ParsedTable } from './spreadsheet';
 
 type Step = 'upload' | 'map' | 'options' | 'review' | 'done';
 const STEPS: { key: Exclude<Step, 'done'>; label: string }[] = [
@@ -74,7 +79,7 @@ export interface ImportDialogProps {
   onOpenChange: (open: boolean) => void;
 }
 
-/** CSV import wizard: upload → map columns → options → dry run → import. */
+/** Import wizard (CSV or Excel): upload → map columns → options → dry run → import. */
 export default function ImportDialog({ resource, open, onOpenChange }: ImportDialogProps) {
   const [busy, setBusy] = useState(false);
   const plural = DATA_RESOURCE_LABELS[resource].plural;
@@ -87,7 +92,7 @@ export default function ImportDialog({ resource, open, onOpenChange }: ImportDia
         onOpenChange(next);
       }}
       title={`Import ${plural}`}
-      description={`Bring ${plural} in from a CSV file. Nothing is saved until the last step.`}
+      description={`Bring ${plural} in from a CSV or Excel file. Nothing is saved until the last step.`}
       className="sm:max-w-3xl"
     >
       <ImportWizard resource={resource} onBusyChange={setBusy} onClose={() => onOpenChange(false)} />
@@ -110,7 +115,9 @@ function ImportWizard({
   const [step, setStep] = useState<Step>('upload');
   const [direction, setDirection] = useState(1);
   const [fileName, setFileName] = useState('');
-  const [csv, setCsv] = useState<ParsedCsv | null>(null);
+  const [source, setSource] = useState<ImportSource | null>(null);
+  const [sheetIndex, setSheetIndex] = useState(0);
+  const csv = source?.sheets[sheetIndex]?.table ?? null;
   const [mapping, setMapping] = useState<ColumnMapping>([]);
   const [duplicates, setDuplicates] = useState<ImportDuplicateMode>('skip');
   const [owner, setOwner] = useState(''); // '' = me (the API default), 'unassigned', or a member id
@@ -183,7 +190,7 @@ function ImportWizard({
   };
 
   const reset = () => {
-    setCsv(null);
+    setSource(null);
     setFileName('');
     setMapping([]);
     setPreview(null);
@@ -202,9 +209,12 @@ function ImportWizard({
           resource={resource}
           customFields={customFields}
           onParsed={(file, parsed) => {
+            const table = parsed.sheets[parsed.sheet]?.table;
+            if (!table) return;
             setFileName(file.name);
-            setCsv(parsed);
-            setMapping(autoMap(resource, parsed.headers, customFields));
+            setSource(parsed);
+            setSheetIndex(parsed.sheet);
+            setMapping(autoMap(resource, table.headers, customFields));
             setPreview(null);
             go('map');
           }}
@@ -218,6 +228,15 @@ function ImportWizard({
           customFields={customFields}
           fileName={fileName}
           csv={csv}
+          sheets={source?.kind === 'xlsx' ? source.sheets : []}
+          sheetIndex={sheetIndex}
+          onSheetChange={(index) => {
+            const table = source?.sheets[index]?.table;
+            if (!table) return;
+            setSheetIndex(index);
+            setMapping(autoMap(resource, table.headers, customFields));
+            setPreview(null);
+          }}
           mapping={mapping}
           missing={missing}
           onChange={(next) => {
@@ -421,7 +440,7 @@ function UploadStep({
 }: {
   resource: DataResource;
   customFields: readonly ImportCustomField[];
-  onParsed: (file: File, csv: ParsedCsv) => void;
+  onParsed: (file: File, source: ImportSource) => void;
 }) {
   const inputId = useId();
   const inputRef = useRef<HTMLInputElement>(null);
@@ -436,9 +455,13 @@ function UploadStep({
     setError(null);
     setReading(true);
     try {
-      onParsed(file, await readCsvFile(file));
+      onParsed(file, await readImportFile(file));
     } catch (err) {
-      setError(err instanceof CsvError ? err.message : "We couldn't read that file. Is it a CSV?");
+      setError(
+        err instanceof ImportFileError
+          ? err.message
+          : "We couldn't read that file. Is it a CSV or an Excel workbook (.xlsx)?",
+      );
     } finally {
       setReading(false);
       if (inputRef.current) inputRef.current.value = '';
@@ -480,7 +503,7 @@ function UploadStep({
           </div>
         </motion.div>
         <p className="text-[15px] font-semibold tracking-tight">
-          {dragging ? 'Drop it here' : `Drop a CSV of ${plural} here`}
+          {dragging ? 'Drop it here' : `Drop a CSV or Excel file of ${plural} here`}
         </p>
         <p className="mt-1 text-sm text-fg-muted">
           or{' '}
@@ -493,16 +516,16 @@ function UploadStep({
           </button>
         </p>
         <p className="mt-3 text-xs text-fg-subtle">
-          First row with column names · up to {formatNumber(IMPORT_MAX_ROWS)} rows ·{' '}
+          .csv or .xlsx · first row with column names · up to {formatNumber(IMPORT_MAX_ROWS)} rows ·{' '}
           {Math.round(IMPORT_MAX_FILE_BYTES / (1024 * 1024))} MB
         </p>
         <input
           ref={inputRef}
           id={inputId}
           type="file"
-          accept=".csv,.tsv,.txt,text/csv,text/tab-separated-values"
+          accept={IMPORT_ACCEPT}
           className="sr-only"
-          aria-label="Choose a CSV file"
+          aria-label="Choose a CSV or Excel file"
           onChange={(e) => void take(e.target.files?.[0])}
         />
         <AnimatePresence>
@@ -539,19 +562,46 @@ function UploadStep({
             Starting from scratch? Use our template: its columns map automatically.
           </p>
         </div>
-        <Button
-          variant="secondary"
-          size="sm"
-          leftIcon={<Download className="size-3.5" />}
-          onClick={() =>
-            saveBlob(
-              new Blob([`\uFEFF${templateCsv(resource, customFields)}`], { type: 'text/csv;charset=utf-8' }),
-              templateFilename(resource),
-            )
-          }
-        >
-          Download template
-        </Button>
+        <Menu>
+          <MenuTrigger asChild>
+            <Button
+              variant="secondary"
+              size="sm"
+              leftIcon={<Download className="size-3.5" />}
+              rightIcon={<ChevronDown className="size-3.5 opacity-60" />}
+            >
+              Download template
+            </Button>
+          </MenuTrigger>
+          <MenuContent>
+            <MenuItem
+              onSelect={() =>
+                saveBlob(
+                  new Blob([templateXlsx(resource, customFields) as BlobPart], {
+                    type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+                  }),
+                  templateFilename(resource, 'xlsx'),
+                )
+              }
+            >
+              <FileSpreadsheet />
+              Excel workbook (.xlsx)
+            </MenuItem>
+            <MenuItem
+              onSelect={() =>
+                saveBlob(
+                  new Blob([`\uFEFF${templateCsv(resource, customFields)}`], {
+                    type: 'text/csv;charset=utf-8',
+                  }),
+                  templateFilename(resource),
+                )
+              }
+            >
+              <FileText />
+              CSV file (.csv)
+            </MenuItem>
+          </MenuContent>
+        </Menu>
       </div>
     </div>
   );
@@ -559,11 +609,20 @@ function UploadStep({
 
 /* ---------- Step 2: map columns ---------- */
 
+const sheetSummary = (sheet: ImportSheet) => {
+  if (sheet.table)
+    return `${formatNumber(sheet.table.rows.length)} ${sheet.table.rows.length === 1 ? 'row' : 'rows'}`;
+  return sheet.error?.includes('empty') ? 'empty' : "can't import";
+};
+
 function MapStep({
   resource,
   customFields,
   fileName,
   csv,
+  sheets,
+  sheetIndex,
+  onSheetChange,
   mapping,
   missing,
   onChange,
@@ -572,12 +631,17 @@ function MapStep({
   resource: DataResource;
   customFields: readonly ImportCustomField[];
   fileName: string;
-  csv: ParsedCsv;
+  csv: ParsedTable;
+  /** The workbook's sheets (empty for a CSV). */
+  sheets: readonly ImportSheet[];
+  sheetIndex: number;
+  onSheetChange: (index: number) => void;
   mapping: ColumnMapping;
   missing: string[];
   onChange: (mapping: ColumnMapping) => void;
   onChangeFile: () => void;
 }) {
+  const sheetId = useId();
   const fields = importFields(resource);
   const custom = useMemo(() => customImportFields(resource, customFields), [resource, customFields]);
   const mappedCount = mapping.filter(Boolean).length;
@@ -603,7 +667,8 @@ function MapStep({
         </span>
         <div className="min-w-0 flex-1">
           <p className="truncate text-[13px] font-medium">{fileName}</p>
-          <p className="text-xs text-fg-subtle tabular">
+          <p className="truncate text-xs text-fg-subtle tabular">
+            {sheets.length === 1 && <>{sheets[0]!.name} · </>}
             {formatNumber(csv.rows.length)} {csv.rows.length === 1 ? 'row' : 'rows'} · {csv.headers.length}{' '}
             {csv.headers.length === 1 ? 'column' : 'columns'}
           </p>
@@ -618,6 +683,29 @@ function MapStep({
           <span className="sm:hidden">Change</span>
         </Button>
       </div>
+
+      {sheets.length > 1 && (
+        <div className="flex flex-col gap-1.5 sm:flex-row sm:items-center sm:gap-3">
+          <label htmlFor={sheetId} className="text-[13px] font-medium">
+            Sheet
+          </label>
+          <NativeSelect
+            id={sheetId}
+            value={sheetIndex}
+            onChange={(e) => onSheetChange(Number(e.target.value))}
+            className="sm:w-72"
+          >
+            {sheets.map((sheet, i) => (
+              <option key={`${sheet.name}-${i}`} value={i} disabled={!sheet.table}>
+                {sheet.name} ({sheetSummary(sheet)})
+              </option>
+            ))}
+          </NativeSelect>
+          <p className="text-xs text-fg-subtle">
+            This workbook has {sheets.length} sheets. Import one at a time.
+          </p>
+        </div>
+      )}
 
       {csv.warnings.map((w) => (
         <Callout key={w} tone="warning">

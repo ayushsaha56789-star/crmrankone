@@ -33,7 +33,7 @@ Built in phases, following the CRM blueprint. ✅ done · 🟡 in progress · �
 - ✅ CSV import for leads, companies and contacts: column auto-mapping, dry-run preview with per-row issues, skip or update duplicates, company auto-linking
 - ✅ CSV export of any filtered list (formula-safe, audited)
 - ✅ Saved views (private or shared with the team) on leads, companies and contacts
-- ⬜ Excel (.xlsx) import
+- ✅ Excel (.xlsx) import: any sheet of a workbook, read in the browser with dates, numbers and percentages as Excel shows them; Excel import template with dropdowns for dropdown and checkbox fields
 - ✅ Custom fields on leads, companies and contacts: 11 types (text, long text, number, currency, date, checkbox, dropdown, multi-select, link, email, phone), required fields, help text, drag-to-reorder; values on forms, inline-editable on records, in the timeline, filters, sorting, CSV import and export
 - ✅ Per-user column layouts: pick, hide and reorder columns (built-in and custom) on every list, saved to the account
 

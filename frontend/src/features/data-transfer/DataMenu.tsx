@@ -74,11 +74,12 @@ export function DataMenu({
           </Button>
         </MenuTrigger>
         <MenuContent className="w-60">
-          <MenuLabel>CSV</MenuLabel>
+          <MenuLabel>Spreadsheets</MenuLabel>
           {canImport && (
             <MenuItem onSelect={() => setImportOpen(true)}>
               <FileUp />
-              Import {plural}…
+              <span className="flex-1 truncate">Import {plural}…</span>
+              <span className="text-[11px] text-fg-subtle">CSV, Excel</span>
             </MenuItem>
           )}
           {canExport && (
@@ -88,6 +89,7 @@ export function DataMenu({
             >
               <FileDown />
               <span className="flex-1 truncate">{exportLabel}</span>
+              <span className="text-[11px] text-fg-subtle">CSV</span>
             </MenuItem>
           )}
         </MenuContent>
@@ -116,7 +118,7 @@ export function ImportButton({
         onClick={() => setOpen(true)}
         {...props}
       >
-        {children ?? 'Import CSV'}
+        {children ?? 'Import a spreadsheet'}
       </Button>
       <ImportDialogHost resource={resource} open={open} onOpenChange={setOpen} />
     </>

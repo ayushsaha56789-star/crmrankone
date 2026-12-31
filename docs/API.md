@@ -254,7 +254,7 @@ Named filter sets for the lead, company and contact lists, shown as tabs. A view
 
 ### Import (`/imports`)
 
-The web app reads the CSV, lets the user map columns to fields (`IMPORT_FIELDS`, auto-guessed with `guessImportField`), then posts mapped rows. **Always send a dry run first** (`dryRun: true`, the default): it validates every row and reports what would happen without writing anything. Then send the same body with `dryRun: false`.
+The web app reads the file (CSV/TSV, or an Excel `.xlsx` workbook: one sheet at a time, read in the browser), lets the user map columns to fields (`IMPORT_FIELDS`, auto-guessed with `guessImportField`), then posts mapped rows. **Always send a dry run first** (`dryRun: true`, the default): it validates every row and reports what would happen without writing anything. Then send the same body with `dryRun: false`.
 
 | Method | Path                 | Auth                                                                                  | Body                 | Response       |
 | ------ | -------------------- | ------------------------------------------------------------------------------------- | -------------------- | -------------- |
