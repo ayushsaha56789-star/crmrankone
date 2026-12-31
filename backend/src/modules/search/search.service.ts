@@ -10,10 +10,11 @@ import {
 } from '@rankone/shared';
 import { escapeRegex } from '../../lib/http.js';
 import { relatedKey, relatedLabels, visibleRelated, labelFor } from '../access/related.js';
-import { and, companyScope, contactScope, leadScope, taskScope } from '../access/scope.js';
+import { and, companyScope, contactScope, dealScope, leadScope, taskScope } from '../access/scope.js';
 import type { Principal } from '../auth/principal.js';
 import { Company } from '../companies/company.model.js';
 import { Contact } from '../contacts/contact.model.js';
+import { Deal } from '../deals/deal.model.js';
 import { StoredFile } from '../files/file.model.js';
 import { Lead } from '../leads/lead.model.js';
 import { Note } from '../notes/note.model.js';
@@ -60,6 +61,31 @@ async function searchLeads(principal: Principal, terms: RegExp[], limit: number)
     subtitle: joinParts(l.title, l.companyName) ?? l.email,
     parent: null,
     domain: null,
+  }));
+}
+
+async function searchDeals(principal: Principal, terms: RegExp[], limit: number): Promise<SearchHit[]> {
+  const deals = await Deal.find(and(await dealScope(principal), matchAll(terms, ['title', 'tags'])))
+    .select('title status value companyId')
+    .populate('companyId', 'name domain')
+    .sort({ status: 1, lastActivityAt: -1, _id: -1 })
+    .limit(limit)
+    .maxTimeMS(MAX_TIME_MS)
+    .lean<
+      {
+        _id: unknown;
+        title: string;
+        status: 'open' | 'won' | 'lost';
+        companyId: { name: string; domain: string | null } | null;
+      }[]
+    >();
+  return deals.map((d) => ({
+    type: 'deal',
+    id: String(d._id),
+    title: d.title,
+    subtitle: joinParts(d.companyId?.name, d.status === 'open' ? null : d.status === 'won' ? 'Won' : 'Lost'),
+    parent: null,
+    domain: d.companyId?.domain ?? null,
   }));
 }
 
@@ -210,6 +236,7 @@ const SEARCHERS: Record<
   }
 > = {
   lead: { allowed: (p) => p.permissions.has('leads:view'), run: searchLeads },
+  deal: { allowed: (p) => p.permissions.has('deals:view'), run: searchDeals },
   company: { allowed: (p) => p.permissions.has('companies:view'), run: searchCompanies },
   contact: { allowed: (p) => p.permissions.has('contacts:view'), run: searchContacts },
   task: { allowed: (p) => p.permissions.has('tasks:view'), run: searchTasks },

@@ -13,6 +13,7 @@ import {
   Paperclip,
   Pencil,
   Phone,
+  Sparkles,
   SquareCheckBig,
   Trash,
   UserRound,
@@ -42,6 +43,8 @@ import {
 import { Skeleton } from '@/components/ui/skeleton';
 import { Tabs } from '@/components/ui/tabs';
 import { CustomFieldsCard } from '@/features/custom-fields/CustomFieldsCard';
+import { ConvertLeadDialog } from '@/features/deals/ConvertLeadDialog';
+import { RecordDealsCard } from '@/features/deals/RecordDealsCard';
 import { FilesPanel } from '@/features/files/FilesPanel';
 import { NotesPanel } from '@/features/notes/NotesPanel';
 import { useOwnerOptions } from '@/features/settings/api';
@@ -183,7 +186,9 @@ export function LeadDetailPage() {
   const update = useUpdateLead();
   const canEdit = usePermission('leads:update');
   const canDelete = usePermission('leads:delete');
+  const canConvert = usePermission('leads:update', 'deals:manage');
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [converting, setConverting] = useState(false);
 
   const back = (
     <Link to="/leads" className={buttonClasses('ghost', 'sm', '-ml-2 mb-4')}>
@@ -236,6 +241,16 @@ export function LeadDetailPage() {
       <div className="flex items-center justify-between">
         {back}
         <div className="mb-4 flex gap-2">
+          {canConvert && (
+            <Button
+              size="sm"
+              leftIcon={<Sparkles className="size-3.5" />}
+              onClick={() => setConverting(true)}
+            >
+              <span className="hidden sm:inline">Convert to deal</span>
+              <span className="sm:hidden">Convert</span>
+            </Button>
+          )}
           {canEdit && (
             <Button
               variant="secondary"
@@ -360,47 +375,50 @@ export function LeadDetailPage() {
             />
           </div>
 
-          <Card className="lg:self-start">
-            <CardHeader>
-              <CardTitle>About this lead</CardTitle>
-            </CardHeader>
-            <CardContent className="space-y-4 pt-3 text-sm">
-              <div>
-                <div className="flex items-center justify-between text-xs text-fg-subtle">
-                  <span>Engagement score</span>
-                  <span className="font-mono text-fg tabular">{l.score}/100</span>
+          <div className="space-y-6 lg:self-start">
+            <Card>
+              <CardHeader>
+                <CardTitle>About this lead</CardTitle>
+              </CardHeader>
+              <CardContent className="space-y-4 pt-3 text-sm">
+                <div>
+                  <div className="flex items-center justify-between text-xs text-fg-subtle">
+                    <span>Engagement score</span>
+                    <span className="font-mono text-fg tabular">{l.score}/100</span>
+                  </div>
+                  <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-surface-3">
+                    <motion.div
+                      className="h-full rounded-full bg-gradient-to-r from-primary to-fuchsia-500"
+                      initial={{ width: 0 }}
+                      animate={{ width: `${Math.min(Math.max(l.score, 0), 100)}%` }}
+                      transition={{ type: 'spring', stiffness: 120, damping: 20, delay: 0.1 }}
+                    />
+                  </div>
                 </div>
-                <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-surface-3">
-                  <motion.div
-                    className="h-full rounded-full bg-gradient-to-r from-primary to-fuchsia-500"
-                    initial={{ width: 0 }}
-                    animate={{ width: `${Math.min(Math.max(l.score, 0), 100)}%` }}
-                    transition={{ type: 'spring', stiffness: 120, damping: 20, delay: 0.1 }}
-                  />
-                </div>
-              </div>
-              <dl className="space-y-2.5">
-                <div className="flex justify-between gap-3">
-                  <dt className="text-fg-subtle">Source</dt>
-                  <dd>{LEAD_SOURCE_LABELS[l.source] ?? l.source}</dd>
-                </div>
-                <div className="flex justify-between gap-3">
-                  <dt className="text-fg-subtle">Created</dt>
-                  <dd title={formatDateTime(l.createdAt)}>{formatDate(l.createdAt)}</dd>
-                </div>
-                <div className="flex justify-between gap-3">
-                  <dt className="text-fg-subtle">Created by</dt>
-                  <dd className="truncate">{l.createdBy?.fullName ?? '—'}</dd>
-                </div>
-                <div className="flex justify-between gap-3">
-                  <dt className="flex items-center gap-1 text-fg-subtle">
-                    <Clock className="size-3.5" /> Last activity
-                  </dt>
-                  <dd>{formatRelative(l.lastActivityAt ?? l.updatedAt)}</dd>
-                </div>
-              </dl>
-            </CardContent>
-          </Card>
+                <dl className="space-y-2.5">
+                  <div className="flex justify-between gap-3">
+                    <dt className="text-fg-subtle">Source</dt>
+                    <dd>{LEAD_SOURCE_LABELS[l.source] ?? l.source}</dd>
+                  </div>
+                  <div className="flex justify-between gap-3">
+                    <dt className="text-fg-subtle">Created</dt>
+                    <dd title={formatDateTime(l.createdAt)}>{formatDate(l.createdAt)}</dd>
+                  </div>
+                  <div className="flex justify-between gap-3">
+                    <dt className="text-fg-subtle">Created by</dt>
+                    <dd className="truncate">{l.createdBy?.fullName ?? '—'}</dd>
+                  </div>
+                  <div className="flex justify-between gap-3">
+                    <dt className="flex items-center gap-1 text-fg-subtle">
+                      <Clock className="size-3.5" /> Last activity
+                    </dt>
+                    <dd>{formatRelative(l.lastActivityAt ?? l.updatedAt)}</dd>
+                  </div>
+                </dl>
+              </CardContent>
+            </Card>
+            <RecordDealsCard record={{ type: 'lead', id: l.id, label: l.fullName }} />
+          </div>
         </div>
       ) : (
         <Card>
@@ -430,6 +448,7 @@ export function LeadDetailPage() {
         </Card>
       )}
 
+      {canConvert && <ConvertLeadDialog lead={l} open={converting} onOpenChange={setConverting} />}
       <ConfirmDialog
         open={confirmDelete}
         onOpenChange={setConfirmDelete}

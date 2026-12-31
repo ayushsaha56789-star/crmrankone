@@ -115,17 +115,22 @@ export function MultiFilter({
   );
 }
 
-function DateFilter({
+export function DateFilter({
   from,
   to,
   onChange,
+  label: idle = 'Created',
+  id = 'filter',
 }: {
   from: string;
   to: string;
   onChange: (from: string, to: string) => void;
+  /** Shown while no dates are picked. */
+  label?: string;
+  id?: string;
 }) {
   const active = Boolean(from || to);
-  const label = active ? `${from ? formatDate(from) : '…'} – ${to ? formatDate(to) : '…'}` : 'Created';
+  const label = active ? `${from ? formatDate(from) : '…'} – ${to ? formatDate(to) : '…'}` : idle;
   return (
     <Popover>
       <PopoverTrigger asChild>
@@ -143,18 +148,18 @@ function DateFilter({
         </button>
       </PopoverTrigger>
       <PopoverContent className="w-64 space-y-3 p-3">
-        <Field label="From" htmlFor="filter-from">
+        <Field label="From" htmlFor={`${id}-from`}>
           <Input
-            id="filter-from"
+            id={`${id}-from`}
             type="date"
             value={from}
             max={to || undefined}
             onChange={(e) => onChange(e.target.value, to)}
           />
         </Field>
-        <Field label="To" htmlFor="filter-to">
+        <Field label="To" htmlFor={`${id}-to`}>
           <Input
-            id="filter-to"
+            id={`${id}-to`}
             type="date"
             value={to}
             min={from || undefined}

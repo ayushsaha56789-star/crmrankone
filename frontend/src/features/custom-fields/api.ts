@@ -21,6 +21,7 @@ const RECORD_KEYS: Record<DataResource, readonly string[]> = {
   leads: ['leads'],
   companies: ['companies'],
   contacts: ['contacts'],
+  deals: ['deals'],
 };
 
 /**

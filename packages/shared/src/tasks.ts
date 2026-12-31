@@ -1,11 +1,12 @@
 /** Records that tasks, notes and files can be attached to. */
-export const RELATED_TYPES = ['lead', 'company', 'contact'] as const;
+export const RELATED_TYPES = ['lead', 'company', 'contact', 'deal'] as const;
 export type RelatedType = (typeof RELATED_TYPES)[number];
 
 export const RELATED_TYPE_LABELS: Record<RelatedType, string> = {
   lead: 'Lead',
   company: 'Company',
   contact: 'Contact',
+  deal: 'Deal',
 };
 
 export const TASK_TYPES = ['todo', 'call', 'email', 'meeting', 'follow_up'] as const;

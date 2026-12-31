@@ -24,7 +24,7 @@ src/modules/<feature>/
   <feature>.mapper.ts    doc → DTO (explicit allow-list of fields)
 ```
 
-Cross-cutting access rules live in `src/modules/access/`: `scope.ts` (own/team/org filters for leads, companies, contacts and tasks), `related.ts` (loading the lead, company or contact a task, note or file belongs to, inside the caller's scope; batch visibility checks for search) and `cascade.ts` (deleting a record's tasks, notes and files with it). Background work (task reminders) runs in-process with atomic claims, so it is safe with several API instances.
+Cross-cutting access rules live in `src/modules/access/`: `scope.ts` (own/team/org filters for leads, companies, contacts, deals and tasks), `related.ts` (loading the lead, deal, company or contact a task, note or file belongs to, inside the caller's scope; batch visibility checks for search) and `cascade.ts` (deleting a record's tasks, notes and files with it, and clearing deal links to a deleted lead, company or contact). Background work (task reminders) runs in-process with atomic claims, so it is safe with several API instances.
 
 `endpoint()` ([middleware/endpoint.ts](../backend/src/middleware/endpoint.ts)) is the controller layer: it validates input with the shared schemas, gives the handler typed `body`/`query`/`params`/`auth`, and serialises the result (or `204`). Express 5 forwards async errors, so there is no `catchAsync`.
 
@@ -52,7 +52,7 @@ An upload is streamed by busboy into a temp file while it is hashed and counted.
 
 ## Search, import, export and saved views
 
-- **Global search** (`/v1/search`) fans out to every type the caller may view (leads, companies, contacts, tasks, notes, files), each with its own data-scope filter and a 2 s time limit. Notes and files are only returned when their parent record is visible.
+- **Global search** (`/v1/search`) fans out to every type the caller may view (leads, deals, companies, contacts, tasks, notes, files), each with its own data-scope filter and a 2 s time limit. Notes and files are only returned when their parent record is visible.
 - **Import** (`/v1/imports/:resource`): the browser reads the file and maps columns; the API receives JSON rows, so CSV and Excel take the same path on the server. CSV goes through papaparse. An `.xlsx` workbook is read in a Web Worker by a small built-in reader (`features/data-transfer/zip.ts`, `xml.ts`, `xlsx.ts`) with no third-party parser: the platform's `DecompressionStream` unzips it under hard size limits, a forward-only scanner reads the XML without expanding entities, and cells come out as the text Excel shows (dates as ISO dates from the number formats, both date systems, percentages, cached formula results). A title row above the headers is skipped, and each sheet becomes a choice in the wizard. The import template downloads as CSV or as an `.xlsx` with dropdowns for dropdown and checkbox fields. Each row is transformed (names split, labels and numbers parsed), de-duplicated within the file, matched to existing records (email; for companies domain, then name), validated with the same create/update schema as the form, linked to companies, then written in chunks. `dryRun` (the default) returns the exact counts and per-row issues without writing.
 - **Export** (`/v1/exports/:resource`) takes the same query string as the list page and streams CSV from a cursor, so 50,000 rows don't sit in memory.
 - **Saved views** store a list's query string. They are re-validated against the list schema on save, so a view can never hold a filter the list itself would reject.
@@ -66,9 +66,20 @@ An upload is streamed by busboy into a temp file while it is hashed and counted.
 - **Tokens**: a custom field is `cf.<key>` in sort fields, list columns and activity changes, and `cf:<key>` in import rows (request bodies can't have dotted keys). Activity changes are stored with `cf:` too and mapped back to `cf.`, so no stored field name contains a dot.
 - **List layouts** (`ListLayout`, one per person and list) hold column keys in order. `resolveListColumns` (shared) drops deleted custom fields and keeps the name column first; without a layout the defaults are the built-in columns marked `defaultVisible` plus fields marked `showInList`.
 
+## Deals, pipelines and goals
+
+- **Pipelines** (`Pipeline`, a few per workspace) embed their stages: `{ key, label, probability, color, rotDays }`. Stage keys never change once created, so deals, saved views and activity keep pointing at the right stage through renames and reorders. A default pipeline is created at sign-up; workspaces from before Phase 3 get one the first time pipelines are read.
+- **Won and lost are a status, not stages.** A deal is `open`, `won` or `lost`, and a closed deal keeps the stage it closed in, so "lost at Negotiation" stays answerable. The board shows open deals only; dropping a card on the Won or Lost zone opens the closing dialog (reason, note) instead of moving it.
+- **Probability** is copied from the stage on every stage change unless the deal pins its own (`customProbability`); won is 100 and lost 0. Changing a stage's probability updates the open deals that follow it with one `updateMany`. Weighted value (`value × probability`) is computed, never stored.
+- **Board order** reuses the leads approach: a fractional `rank` per deal within its stage, a midpoint on each move and an automatic re-spacing when the gap runs out.
+- **Lead → deal** (`deals/convert.service.ts`) checks the new deal first (pipeline, stage, owner, custom fields) without writing, then finds or creates the company and contact, creates the deal and updates the lead, so a refused deal never leaves half-made records behind.
+- **Win and loss reasons** live on the organisation (`dealSettings`) next to the lead statuses and are read through the cached org settings.
+- **Goals** store only the definition (metric, target, period, assignee, optional pipeline). Progress is one aggregate per goal over the matching records, with period boundaries worked out in the workspace's time zone (`lib/periods.ts`, DST-safe), so it can never drift from the data. Team goals count the records of the team's members and managers.
+- **Dashboard**: `/v1/dashboard/deals` builds the deal widgets (totals, stage funnel, forecast, won trend, loss reasons) with a few aggregates scoped like the deal list.
+
 ## Built-in roles stay current
 
-System roles are copied into each workspace when it is created. When a release adds permissions (contacts, imports and exports in Phase 2), `syncSystemRoles()` runs at startup and updates every workspace's built-in roles from the templates in `packages/shared/src/roles.ts`. Custom roles are never touched.
+System roles are copied into each workspace when it is created. When a release adds permissions (contacts, imports and exports in Phase 2; deal export and goals in Phase 3), `syncSystemRoles()` runs at startup and updates every workspace's built-in roles from the templates in `packages/shared/src/roles.ts`. Custom roles are never touched.
 
 ## Multi-tenancy (the most important decision)
 
@@ -109,7 +120,8 @@ Data **scope** (own / team / org) is a second, independent filter applied by ser
 | Tenant plugin that allows "all tenants" with no context | Fails closed; explicit `runAsSystem()`                          | Bugs become errors, not leaks                            |
 | Refresh token in local storage, bcrypt                  | httpOnly rotating refresh cookie with reuse detection, argon2id | XSS can't steal long-lived tokens; modern hashing        |
 | AES-256-CBC for stored keys                             | AES-256-GCM (authenticated)                                     | Tampering is detected                                    |
-| Kanban order array on the pipeline doc                  | Fractional `rank` per lead + auto-rebalance                     | No write contention on one big document                  |
+| Kanban order array on the pipeline doc                  | Fractional `rank` per lead and deal + auto-rebalance            | No write contention on one big document                  |
+| Won/lost as pipeline stages, stored goal counters       | Won/lost as a deal status; goal progress computed live          | Closed deals keep their stage; goals can never drift     |
 | Express 4 + `catchAsync`                                | Express 5 native async errors, `simple` query parser            | Less boilerplate; no nested-object query injection       |
 | Angular 16 + CoreUI                                     | React 19 + Tailwind 4 + Motion                                  | Modern animated UI, same ecosystem as the marketing site |
 | Custom fields validated loosely, saved as whole objects | One shared validator (API + UI), key-by-key atomic writes       | Same errors everywhere; no lost concurrent edits         |

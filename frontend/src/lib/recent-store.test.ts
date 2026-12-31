@@ -56,7 +56,7 @@ describe('recent records store', () => {
       JSON.stringify([
         entry(1),
         { type: 'lead', id: '../../settings', title: 'Bad id' },
-        { type: 'deal', id: id(2), title: 'Unknown type' },
+        { type: 'invoice', id: id(2), title: 'Unknown type' },
         { type: 'lead', id: id(3), title: '' },
         'nope',
       ]),

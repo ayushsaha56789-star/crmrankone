@@ -46,6 +46,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { Tabs, type TabItem } from '@/components/ui/tabs';
 import { CompanyLogo } from '@/features/companies/CompanyLogo';
 import { CustomFieldsCard } from '@/features/custom-fields/CustomFieldsCard';
+import { RecordDealsCard } from '@/features/deals/RecordDealsCard';
 import { FilesPanel } from '@/features/files/FilesPanel';
 import { NotesPanel } from '@/features/notes/NotesPanel';
 import { useOwnerOptions } from '@/features/settings/api';
@@ -377,6 +378,7 @@ function OverviewTab({ contact: c }: { contact: ContactDTO }) {
             </dl>
           </CardContent>
         </Card>
+        <RecordDealsCard record={{ type: 'contact', id: c.id, label: c.fullName }} />
         <Colleagues contact={c} />
       </div>
     </div>

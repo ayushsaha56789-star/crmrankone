@@ -68,7 +68,10 @@ export function formatRelative(iso: string | null | undefined): string {
 
 const dateFmt = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' });
 const dateTimeFmt = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' });
-export const formatDate = (iso: string | null | undefined) => (iso ? dateFmt.format(new Date(iso)) : '—');
+const DATE_ONLY = /^\d{4}-\d{2}-\d{2}$/;
+/** A calendar day ("2027-03-31", read as that local day) or an instant, as "31 Mar 2027". */
+export const formatDate = (iso: string | null | undefined) =>
+  iso ? dateFmt.format(new Date(DATE_ONLY.test(iso) ? `${iso}T00:00:00` : iso)) : '—';
 export const formatDateTime = (iso: string | null | undefined) =>
   iso ? dateTimeFmt.format(new Date(iso)) : '—';
 

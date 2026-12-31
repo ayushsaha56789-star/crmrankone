@@ -3,7 +3,7 @@ import {
   IMPORT_MATCH_LABEL,
   IMPORT_MAX_FILE_BYTES,
   IMPORT_MAX_ROWS,
-  type DataResource,
+  type ImportResource,
   type ImportDuplicateMode,
   type ImportRequestInput,
   type ImportResult,
@@ -74,7 +74,7 @@ const STEPS: { key: Exclude<Step, 'done'>; label: string }[] = [
 const capitalize = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
 export interface ImportDialogProps {
-  resource: DataResource;
+  resource: ImportResource;
   open: boolean;
   onOpenChange: (open: boolean) => void;
 }
@@ -105,7 +105,7 @@ function ImportWizard({
   onBusyChange,
   onClose,
 }: {
-  resource: DataResource;
+  resource: ImportResource;
   onBusyChange: (busy: boolean) => void;
   onClose: () => void;
 }) {
@@ -438,7 +438,7 @@ function UploadStep({
   customFields,
   onParsed,
 }: {
-  resource: DataResource;
+  resource: ImportResource;
   customFields: readonly ImportCustomField[];
   onParsed: (file: File, source: ImportSource) => void;
 }) {
@@ -628,7 +628,7 @@ function MapStep({
   onChange,
   onChangeFile,
 }: {
-  resource: DataResource;
+  resource: ImportResource;
   customFields: readonly ImportCustomField[];
   fileName: string;
   csv: ParsedTable;
@@ -852,7 +852,7 @@ function OptionsStep({
   tags,
   onTags,
 }: {
-  resource: DataResource;
+  resource: ImportResource;
   duplicates: ImportDuplicateMode;
   onDuplicates: (mode: ImportDuplicateMode) => void;
   owner: string;
@@ -1016,7 +1016,7 @@ function IssuesTable({
   issues,
   rows,
 }: {
-  resource: DataResource;
+  resource: ImportResource;
   customFields: readonly ImportCustomField[];
   issues: ImportRowIssue[];
   rows: Record<string, string>[];
@@ -1076,7 +1076,7 @@ function ReviewStep({
   result,
   rows,
 }: {
-  resource: DataResource;
+  resource: ImportResource;
   customFields: readonly ImportCustomField[];
   result: ImportResult;
   rows: Record<string, string>[];
@@ -1116,7 +1116,7 @@ function DoneStep({
   result,
   rows,
 }: {
-  resource: DataResource;
+  resource: ImportResource;
   customFields: readonly ImportCustomField[];
   result: ImportResult;
   rows: Record<string, string>[];

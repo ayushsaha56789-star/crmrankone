@@ -1,6 +1,7 @@
 /**
  * Seeds a demo workspace with realistic leads, companies, contacts, tasks,
- * notes, files, custom fields and saved views so the UI has something to show.
+ * notes, files, custom fields, saved views, pipelines, deals and goals so the
+ * UI has something to show.
  *   npm run seed            -> demo@rankone.dev / Demo-pass-2026
  * Refuses to run in production.
  */
@@ -18,19 +19,25 @@ import { Activity } from '../src/modules/activity/activity.model.js';
 import { Company } from '../src/modules/companies/company.model.js';
 import { Contact, type ContactDoc } from '../src/modules/contacts/contact.model.js';
 import { CustomField } from '../src/modules/customFields/customField.model.js';
+import { Deal, type DealDoc } from '../src/modules/deals/deal.model.js';
 import { StoredFile } from '../src/modules/files/file.model.js';
 import { storage } from '../src/modules/files/storage/index.js';
+import { Goal } from '../src/modules/goals/goal.model.js';
 import { Lead } from '../src/modules/leads/lead.model.js';
 import { ListLayout } from '../src/modules/listLayouts/listLayout.model.js';
 import { Note } from '../src/modules/notes/note.model.js';
 import { Organization } from '../src/modules/organizations/organization.model.js';
+import { Pipeline } from '../src/modules/pipelines/pipeline.model.js';
 import { Role } from '../src/modules/roles/role.model.js';
 import { seedSystemRoles } from '../src/modules/roles/roles.service.js';
 import { Task } from '../src/modules/tasks/task.model.js';
 import { User } from '../src/modules/users/user.model.js';
 import { SavedView } from '../src/modules/views/view.model.js';
 import {
+  DEFAULT_DEAL_STAGES,
   DEFAULT_LEAD_STATUSES,
+  DEFAULT_LOST_REASONS,
+  DEFAULT_WON_REASONS,
   fileTypeFor,
   LEAD_SOURCES,
   TASK_PRIORITIES,
@@ -205,6 +212,9 @@ if (existing) {
       Task.deleteMany({ orgId: existing.orgId }),
       Note.deleteMany({ orgId: existing.orgId }),
       Activity.deleteMany({ orgId: existing.orgId }),
+      Deal.deleteMany({ orgId: existing.orgId }),
+      Pipeline.deleteMany({ orgId: existing.orgId }),
+      Goal.deleteMany({ orgId: existing.orgId }),
       User.deleteMany({ orgId: existing.orgId }),
       Role.deleteMany({ orgId: existing.orgId }),
       Organization.deleteOne({ _id: orgId }),
@@ -212,7 +222,7 @@ if (existing) {
   );
 }
 
-const seeded = { contacts: 0 };
+const seeded = { contacts: 0, deals: 0, goals: 0 };
 const org = await runAsSystem(() =>
   Organization.create({
     name: 'Acme Growth Co',
@@ -306,6 +316,25 @@ await runInTenant(org.id, async () => {
         showInList: true,
       },
       { resource: 'contacts', key: 'newsletter', label: 'Newsletter', type: 'checkbox' },
+      {
+        resource: 'deals',
+        key: 'deal_type',
+        label: 'Deal type',
+        type: 'select',
+        options: [
+          option('new_business', 'New business', '#6366f1'),
+          option('expansion', 'Expansion', '#10b981'),
+          option('renewal', 'Renewal', '#f59e0b'),
+        ],
+        showInList: true,
+      },
+      {
+        resource: 'deals',
+        key: 'contract_months',
+        label: 'Contract length (months)',
+        type: 'number',
+        helpText: 'Length of the contract being negotiated',
+      },
     ].map((f, i) => ({ ...f, order: i, createdBy: owner._id })),
   );
 
@@ -600,6 +629,232 @@ await runInTenant(org.id, async () => {
     await rm(tmp, { recursive: true, force: true });
   }
 
+  // Pipelines and deals: an open board with some rotting and overdue deals, plus
+  // six months of wins and losses so the dashboard trends and win rate have data.
+  const sales = await Pipeline.create({
+    name: 'Sales pipeline',
+    stages: DEFAULT_DEAL_STAGES,
+    isDefault: true,
+    createdBy: owner._id,
+  });
+  const renewals = await Pipeline.create({
+    name: 'Renewals',
+    stages: [
+      { key: 'upcoming', label: 'Upcoming', probability: 40, color: '#0ea5e9', rotDays: 30 },
+      { key: 'in_review', label: 'In review', probability: 65, color: '#8b5cf6', rotDays: 14 },
+      { key: 'quote_sent', label: 'Quote sent', probability: 85, color: '#f59e0b', rotDays: 7 },
+    ],
+    createdBy: owner._id,
+  });
+  const products = [
+    'CRM rollout',
+    'Sales seats',
+    'Analytics add-on',
+    'Onboarding package',
+    'Annual licence',
+    'Pilot',
+    'Integrations bundle',
+    'Team expansion',
+  ];
+  const contactsByCompany = new Map<string, typeof contactDocs>();
+  for (const contact of contactDocs) {
+    if (!contact.companyId) continue;
+    const key = String(contact.companyId);
+    contactsByCompany.set(key, [...(contactsByCompany.get(key) ?? []), contact]);
+  }
+  const leadByCompany = new Map(
+    inserted.filter((l) => l.companyId).map((l) => [String(l.companyId), l] as const),
+  );
+  const convertedLeads = new Set<string>();
+  const ranks = new Map<string, number>();
+  const dealRows: Partial<DealDoc>[] = [];
+  const addDeal = (
+    i: number,
+    kind: 'open' | 'won' | 'lost',
+    pipeline: typeof sales,
+    stageIndex: number,
+    opts: { closedDaysAgo?: number; closeIn?: number; staleDays?: number } = {},
+  ) => {
+    const company = companyDocs[(i * 7) % companyDocs.length]!;
+    const contact = contactsByCompany.get(String(company._id))?.[i % 2];
+    const lead = i % 3 === 0 ? leadByCompany.get(String(company._id)) : undefined;
+    if (lead) convertedLeads.add(String(lead._id));
+    const stage = pipeline.stages[stageIndex]!;
+    const value = Math.round(4 + ((i * 37) % 110)) * 1000;
+    const closedAt =
+      kind === 'open' ? null : new Date(now - (opts.closedDaysAgo ?? 0) * DAY - (i % 9) * 3_600_000);
+    const createdAt = new Date((closedAt?.getTime() ?? now) - (12 + ((i * 11) % 50)) * DAY);
+    const stageEnteredAt = new Date(
+      kind === 'open' ? now - (opts.staleDays ?? (i % 6) + 1) * DAY : createdAt.getTime() + 5 * DAY,
+    );
+    const rankKey = `${pipeline.id}:${stage.key}`;
+    const rank = ranks.get(rankKey) ?? 0;
+    if (kind === 'open') ranks.set(rankKey, rank + 1024);
+    const renewal = pipeline.id === renewals.id;
+    dealRows.push({
+      title: `${company.name} — ${renewal ? 'Renewal' : products[i % products.length]}`,
+      value,
+      pipelineId: pipeline._id,
+      stage: stage.key,
+      status: kind,
+      probability: kind === 'won' ? 100 : kind === 'lost' ? 0 : i === 4 ? 60 : stage.probability,
+      customProbability: kind === 'open' && i === 4,
+      expectedCloseDate:
+        kind === 'open'
+          ? isoDay(now + (opts.closeIn ?? ((i * 9) % 75) + 3) * DAY)
+          : isoDay(closedAt!.getTime() + ((i % 5) - 2) * DAY),
+      closedAt,
+      wonReason: kind === 'won' ? DEFAULT_WON_REASONS[i % DEFAULT_WON_REASONS.length]! : null,
+      lostReason: kind === 'lost' ? DEFAULT_LOST_REASONS[i % DEFAULT_LOST_REASONS.length]! : null,
+      closeNote: kind === 'lost' && i % 2 === 0 ? 'Revisit next financial year.' : null,
+      leadId: lead?._id ?? null,
+      companyId: company._id,
+      contactId: contact?._id ?? null,
+      ownerId: people[i % people.length]!._id,
+      tags: renewal ? ['renewal'] : value > 60_000 ? ['enterprise'] : i % 4 === 0 ? ['hot'] : [],
+      description:
+        i % 4 === 1 ? `${company.name} wants to roll out to more teams after a successful pilot.` : null,
+      customFields: values({
+        deal_type: renewal ? 'renewal' : (['new_business', 'expansion'] as const)[i % 2],
+        contract_months: i % 3 === 0 ? 12 * (1 + (i % 3)) : null,
+      }),
+      rank,
+      stageEnteredAt,
+      lastActivityAt:
+        kind === 'open' && opts.staleDays
+          ? stageEnteredAt
+          : new Date(Math.min(now, stageEnteredAt.getTime() + DAY)),
+      createdBy: owner._id,
+      createdAt,
+      updatedAt: closedAt ?? stageEnteredAt,
+    });
+  };
+  // Open deals on the board, front-loaded towards the early stages.
+  const openStages = [0, 0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3, 4, 4, 0, 1, 2, 3];
+  openStages.forEach((stageIndex, i) =>
+    addDeal(i, 'open', sales, stageIndex, {
+      // A few have gone quiet, and two are past their expected close date.
+      staleDays: i % 7 === 2 ? 21 : undefined,
+      closeIn: i === 9 ? -4 : i === 14 ? -1 : i % 5 === 0 ? 6 : undefined,
+    }),
+  );
+  [0, 0, 1, 1, 2].forEach((stageIndex, k) => addDeal(30 + k, 'open', renewals, stageIndex));
+  // Wins spread over the last six months (three this month), losses over the last quarter.
+  [1, 3, 8, 20, 26, 40, 48, 70, 95, 120, 150, 170].forEach((daysAgo, k) =>
+    addDeal(40 + k, 'won', sales, 4 - (k % 2), { closedDaysAgo: daysAgo }),
+  );
+  [2, 9, 18, 33, 45, 60, 80].forEach((daysAgo, k) =>
+    addDeal(60 + k, 'lost', sales, k % 4, { closedDaysAgo: daysAgo }),
+  );
+  const dealDocs = await Deal.insertMany(dealRows);
+  await Lead.updateMany({ _id: { $in: [...convertedLeads] } }, { $set: { status: 'converted' } });
+  await Activity.insertMany(
+    dealDocs.flatMap((deal) => [
+      {
+        type: 'deal.created',
+        entityType: 'deal',
+        entityId: deal._id,
+        entityLabel: deal.title,
+        actorId: deal.createdBy,
+        createdAt: deal.createdAt,
+      },
+      ...(deal.status === 'open'
+        ? []
+        : [
+            {
+              type: deal.status === 'won' ? 'deal.won' : 'deal.lost',
+              entityType: 'deal',
+              entityId: deal._id,
+              entityLabel: deal.title,
+              actorId: deal.ownerId,
+              detail: deal.wonReason ?? deal.lostReason,
+              createdAt: deal.closedAt,
+            },
+          ]),
+    ]),
+  );
+  const openDeals = dealDocs.filter((d) => d.status === 'open');
+  for (const [i, deal] of openDeals.slice(0, 8).entries()) {
+    await Task.create({
+      title: ['Send proposal', 'Pricing call', 'Security review', 'Confirm decision makers'][i % 4]!,
+      type: (['email', 'call', 'meeting', 'todo'] as const)[i % 4],
+      priority: TASK_PRIORITIES[i % TASK_PRIORITIES.length]!,
+      dueAt: new Date(now + ((i % 5) - 1) * DAY),
+      allDay: true,
+      assigneeId: deal.ownerId,
+      relatedType: 'deal',
+      relatedId: deal._id,
+      createdBy: owner._id,
+    });
+  }
+  await Note.insertMany(
+    openDeals.slice(0, 5).map((deal, i) => {
+      const body = sanitizeRichText(
+        [
+          '<p>Champion is the <strong>Head of Sales Ops</strong>. Procurement needs two weeks.</p>',
+          '<p>Asked for a <em>three-year</em> price. Legal review starts Monday.</p>',
+          '<ul><li>Budget approved</li><li>Competing with an incumbent</li></ul>',
+        ][i % 3]!,
+      );
+      return {
+        parentType: 'deal',
+        parentId: deal._id,
+        body,
+        text: richTextToPlain(body),
+        pinned: i === 0,
+        authorId: deal.ownerId,
+      };
+    }),
+  );
+  seeded.deals = dealDocs.length;
+
+  // Goals: workspace targets plus one per rep, so the goals page shows each kind.
+  const goals = await Goal.insertMany([
+    {
+      name: 'Monthly revenue',
+      metric: 'won_value',
+      target: 320_000,
+      period: 'month',
+      assigneeType: 'workspace',
+      createdBy: owner._id,
+    },
+    {
+      name: 'Deals closed this quarter',
+      metric: 'won_deals',
+      target: 12,
+      period: 'quarter',
+      assigneeType: 'workspace',
+      pipelineId: sales._id,
+      createdBy: owner._id,
+    },
+    {
+      name: 'New leads',
+      metric: 'new_leads',
+      target: 60,
+      period: 'month',
+      assigneeType: 'workspace',
+      createdBy: owner._id,
+    },
+    ...reps.map((person, i) => ({
+      name: `${person.firstName}'s revenue`,
+      metric: 'won_value',
+      target: 120_000 + i * 30_000,
+      period: 'month',
+      assigneeType: 'user',
+      assigneeId: person._id,
+      createdBy: owner._id,
+    })),
+    {
+      name: 'Follow-ups done',
+      metric: 'completed_tasks',
+      target: 10,
+      period: 'month',
+      assigneeType: 'workspace',
+      createdBy: owner._id,
+    },
+  ]);
+  seeded.goals = goals.length;
+
   await SavedView.insertMany([
     {
       resource: 'leads',
@@ -624,6 +879,20 @@ await runInTenant(org.id, async () => {
       ownerId: owner._id,
     },
     {
+      resource: 'deals',
+      name: 'Big open deals',
+      query: 'status=open&sortBy=value%3Adesc',
+      shared: true,
+      ownerId: owner._id,
+    },
+    {
+      resource: 'deals',
+      name: 'Lost this quarter',
+      query: 'status=lost&sortBy=closedAt%3Adesc',
+      shared: true,
+      ownerId: owner._id,
+    },
+    {
       resource: 'contacts',
       name: 'Decision makers',
       query: 'tag=decision-maker',
@@ -635,6 +904,6 @@ await runInTenant(org.id, async () => {
 });
 
 console.log(
-  `\n  Seeded workspace "Acme Growth Co" (Professional plan): 64 leads, ${companies.length} companies, ${seeded.contacts} contacts, 42 tasks, 30 notes, 5 files, 9 custom fields, 5 saved views.\n  Sign in: ${EMAIL} / ${PASSWORD}\n`,
+  `\n  Seeded workspace "Acme Growth Co" (Professional plan): 64 leads, ${companies.length} companies, ${seeded.contacts} contacts, ${seeded.deals} deals in 2 pipelines, ${seeded.goals} goals, 50 tasks, 35 notes, 5 files, 11 custom fields, 7 saved views.\n  Sign in: ${EMAIL} / ${PASSWORD}\n`,
 );
 await disconnectDatabase();

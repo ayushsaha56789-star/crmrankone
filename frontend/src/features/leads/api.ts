@@ -57,11 +57,12 @@ export function useLeadActivity(id: string | undefined) {
   });
 }
 
-export function useLeadTags() {
+export function useLeadTags(enabled = true) {
   return useQuery({
     queryKey: leadKeys.tags,
     queryFn: ({ signal }) => api.get<string[]>('/leads/tags', undefined, { signal }),
     staleTime: 60_000,
+    enabled,
   });
 }
 

@@ -23,6 +23,7 @@ const LIMIT_LABELS: Record<string, string> = {
   maxCustomRoles: 'custom roles',
   maxCustomFields: 'custom fields per record type',
   maxStorageMb: 'file storage',
+  maxPipelines: 'deal pipelines',
 };
 
 const fmtLimit = (n: number | null) => (n === null ? 'Unlimited' : n.toLocaleString());

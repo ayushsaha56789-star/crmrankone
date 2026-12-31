@@ -1,15 +1,22 @@
 import {
+  DEFAULT_DEAL_STAGES,
   DEFAULT_LEAD_STATUSES,
+  DEFAULT_LOST_REASONS,
+  DEFAULT_WON_REASONS,
   PERMISSIONS,
   PLAN_CATALOG,
   type CompanyDTO,
   type ContactDTO,
   type DashboardSummary,
+  type DealDashboard,
+  type DealDTO,
   type FileDTO,
+  type GoalDTO,
   type LeadDTO,
   type MeResponse,
   type MemberDTO,
   type NoteDTO,
+  type PipelineDTO,
   type RoleDTO,
   type TaskDTO,
   type CustomFieldDTO,
@@ -59,6 +66,11 @@ const me: MeResponse = {
     timezone: 'UTC',
     currency: 'USD',
     leadStatuses: DEFAULT_LEAD_STATUSES,
+    dealSettings: {
+      lostReasons: [...DEFAULT_LOST_REASONS],
+      wonReasons: [...DEFAULT_WON_REASONS],
+      requireLostReason: true,
+    },
     createdAt: now,
   },
   role,
@@ -223,6 +235,115 @@ const note: NoteDTO = {
   canEdit: true,
   canDelete: true,
 };
+const pipeline: PipelineDTO = {
+  id: 'e1'.padEnd(24, '0'),
+  name: 'Sales pipeline',
+  isDefault: true,
+  stages: DEFAULT_DEAL_STAGES,
+  openDeals: 1,
+  createdAt: now,
+  updatedAt: now,
+};
+const deal: DealDTO = {
+  id: 'd1'.padEnd(24, '0'),
+  title: 'Initech rollout',
+  value: 48000,
+  weightedValue: 12000,
+  pipeline: { id: pipeline.id, name: pipeline.name },
+  stage: 'discovery',
+  status: 'open',
+  probability: 25,
+  customProbability: false,
+  expectedCloseDate: '2027-02-15',
+  closedAt: null,
+  lostReason: null,
+  wonReason: null,
+  closeNote: null,
+  lead: { id: lead.id, fullName: lead.fullName },
+  company: { id: company.id, name: company.name, domain: company.domain },
+  contact: { id: contact.id, fullName: contact.fullName, email: contact.email },
+  owner: userRef,
+  tags: ['q1'],
+  description: 'Pilot for the research team',
+  customFields: { seats: 40 },
+  rank: 0,
+  stageEnteredAt: now,
+  lastActivityAt: now,
+  createdBy: userRef,
+  createdAt: now,
+  updatedAt: now,
+};
+const months = (count: number, from: number) =>
+  Array.from({ length: count }, (_, i) => {
+    const d = new Date();
+    d.setDate(1);
+    d.setMonth(d.getMonth() + from + i);
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+  });
+const dealDashboard: DealDashboard = {
+  totals: {
+    openCount: 1,
+    openValue: 48000,
+    weightedValue: 12000,
+    wonThisMonth: 30000,
+    wonThisMonthCount: 1,
+    wonLastMonth: 10000,
+    wonLastMonthCount: 1,
+    winRate: 0.5,
+    avgWonValue: 20000,
+    avgCycleDays: 21,
+    rotting: 0,
+    overdue: 0,
+  },
+  pipeline: {
+    id: pipeline.id,
+    name: pipeline.name,
+    stages: DEFAULT_DEAL_STAGES.map((s) => ({
+      ...s,
+      count: s.key === 'discovery' ? 1 : 0,
+      value: s.key === 'discovery' ? 48000 : 0,
+      weightedValue: s.key === 'discovery' ? 12000 : 0,
+    })),
+  },
+  forecast: months(6, 0).map((month, i) => ({
+    month,
+    count: i === 1 ? 1 : 0,
+    value: i === 1 ? 48000 : 0,
+    weightedValue: i === 1 ? 12000 : 0,
+  })),
+  wonTrend: months(6, -5).map((month, i) => ({ month, count: i > 3 ? 1 : 0, value: i > 3 ? 20000 : 0 })),
+  lostReasons: [{ reason: 'No budget', count: 1, value: 9000 }],
+  closingSoon: [deal],
+  leaderboard: [{ user: userRef, wonValue: 30000, wonCount: 1 }],
+};
+const goal: GoalDTO = {
+  id: 'g1'.padEnd(24, '0'),
+  name: 'Monthly revenue',
+  metric: 'won_value',
+  target: 100000,
+  period: 'month',
+  startDate: null,
+  endDate: null,
+  assignee: { type: 'workspace', id: null, label: 'Everyone at Acme' },
+  pipeline: null,
+  progress: {
+    startDate: '2026-12-01',
+    endDate: '2026-12-31',
+    current: 30000,
+    ratio: 0.3,
+    elapsed: 0.5,
+    status: 'behind',
+    series: [
+      { date: '2026-12-01', value: 0 },
+      { date: '2026-12-02', value: 30000 },
+    ],
+    previous: { startDate: '2026-11-01', endDate: '2026-11-30', current: 10000, ratio: 0.1 },
+  },
+  createdBy: userRef,
+  canEdit: true,
+  createdAt: now,
+  updatedAt: now,
+};
 const fieldBase = { options: [], required: false, helpText: null, createdAt: now, updatedAt: now };
 const customFields: CustomFieldDTO[] = [
   {
@@ -270,6 +391,16 @@ const customFields: CustomFieldDTO[] = [
     showInList: true,
     order: 0,
   },
+  {
+    ...fieldBase,
+    id: 'c5'.padEnd(24, 'f'),
+    resource: 'deals',
+    key: 'seats',
+    label: 'Seats',
+    type: 'number',
+    showInList: true,
+    order: 0,
+  },
 ];
 const page = <T,>(results: T[]) => ({
   results,
@@ -284,6 +415,35 @@ function respond(path: string): unknown {
   if (path === '/v1/auth/refresh') return { accessToken: 'tok', expiresIn: 900 };
   if (path === '/v1/auth/me') return me;
   if (path === '/v1/dashboard/summary') return summary;
+  if (path === '/v1/dashboard/deals') return dealDashboard;
+  if (path === '/v1/pipelines') return [pipeline];
+  if (path === '/v1/deals') return page([deal]);
+  if (path === '/v1/deals/tags') return ['q1'];
+  if (path === '/v1/deals/board')
+    return {
+      pipeline,
+      columns: DEFAULT_DEAL_STAGES.map((s) => ({
+        stage: s.key,
+        total: s.key === 'discovery' ? 1 : 0,
+        totalValue: s.key === 'discovery' ? deal.value : 0,
+        weightedValue: s.key === 'discovery' ? deal.weightedValue : 0,
+        deals: s.key === 'discovery' ? [deal] : [],
+      })),
+    };
+  if (path === `/v1/deals/${deal.id}`) return deal;
+  if (path === `/v1/deals/${deal.id}/activity`)
+    return [
+      {
+        ...summary.recentActivity[0],
+        id: 'a4',
+        type: 'deal.stage_changed',
+        entityType: 'deal',
+        entityId: deal.id,
+        entityLabel: deal.title,
+        changes: { stage: { from: 'qualified', to: 'discovery' } },
+      },
+    ];
+  if (path === '/v1/goals') return [goal];
   if (path === '/v1/leads') return { results: [lead], page: 1, limit: 25, totalPages: 1, totalResults: 1 };
   if (path === '/v1/leads/board')
     return {
@@ -351,7 +511,7 @@ function respond(path: string): unknown {
   if (path === '/v1/custom-fields') return customFields;
   if (path.startsWith('/v1/custom-fields/') && path.endsWith('/usage'))
     return { records: 1, options: { gold: 1 } };
-  const layout = /^\/v1\/list-layouts\/(leads|companies|contacts)$/.exec(path);
+  const layout = /^\/v1\/list-layouts\/(leads|companies|contacts|deals)$/.exec(path);
   if (layout) return { resource: layout[1], columns: null, updatedAt: null };
   if (path === '/v1/audit-logs')
     return {
@@ -448,6 +608,17 @@ describe('app smoke', () => {
     await visit(`/contacts/${contact.id}?tab=activity`, /uploaded/);
     await visit(`/leads/${lead.id}?tab=files`, 'Pilot proposal.pdf');
     await visit('/tasks', 'Send the pilot proposal');
+    await visit('/deals', 'Initech rollout');
+    expect(await screen.findByRole('columnheader', { name: /Seats/ })).toBeTruthy();
+    await visit('/deals?view=board', 'Drop deals here');
+    expect(screen.getAllByText('Initech rollout')).not.toHaveLength(0);
+    await visit(`/deals/${deal.id}`, 'Pilot for the research team');
+    await visit(`/deals/${deal.id}?tab=activity`, /moved this deal/);
+    await visit(`/leads/${lead.id}`, 'Convert to deal');
+    await visit(`/companies/${company.id}`, 'Initech rollout');
+    await visit('/goals', 'Monthly revenue');
+    await visit('/settings/pipelines', 'Deal reasons');
+    expect(screen.getAllByDisplayValue('Proposal sent')).not.toHaveLength(0);
     await visit('/settings/profile', 'How you appear to your teammates.');
     await visit('/settings/security', 'Active sessions');
     await visit('/settings/members', 'People in this workspace and the role each one has.');

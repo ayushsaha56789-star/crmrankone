@@ -5,6 +5,7 @@ const RECORD_BASE: Record<RelatedType, string> = {
   lead: '/leads',
   company: '/companies',
   contact: '/contacts',
+  deal: '/deals',
 };
 
 export function recordPath(type: RelatedType, id: string): string {
@@ -19,6 +20,7 @@ export function hitHref(hit: SearchHit): string {
     case 'lead':
     case 'company':
     case 'contact':
+    case 'deal':
       return recordPath(hit.type, hit.id);
     case 'task':
     case 'note':
@@ -30,7 +32,7 @@ export function hitHref(hit: SearchHit): string {
 
 /** The record to remember when a hit is opened (the parent for tasks, notes and files). */
 export function recentFromHit(hit: SearchHit): RecentEntry | null {
-  if (hit.type === 'lead' || hit.type === 'company' || hit.type === 'contact') {
+  if (hit.type === 'lead' || hit.type === 'company' || hit.type === 'contact' || hit.type === 'deal') {
     return { type: hit.type, id: hit.id, title: hit.title, subtitle: hit.subtitle, domain: hit.domain };
   }
   if (!hit.parent) return null;

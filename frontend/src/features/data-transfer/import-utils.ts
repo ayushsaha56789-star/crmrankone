@@ -8,6 +8,7 @@ import {
   importCfKeyOf,
   type CustomFieldDTO,
   type DataResource,
+  type ImportResource,
   type ImportFieldDef,
   type Permission,
 } from '@rankone/shared';
@@ -35,10 +36,17 @@ export interface ImportFieldChoice {
   required: boolean;
 }
 
-export const DATA_PERMISSIONS: Record<DataResource, { import: Permission; export: Permission }> = {
-  leads: { import: 'leads:import', export: 'leads:export' },
-  companies: { import: 'companies:import', export: 'companies:export' },
-  contacts: { import: 'contacts:import', export: 'contacts:export' },
+export const IMPORT_PERMISSIONS: Record<ImportResource, Permission> = {
+  leads: 'leads:import',
+  companies: 'companies:import',
+  contacts: 'contacts:import',
+};
+
+export const EXPORT_PERMISSIONS: Record<DataResource, Permission> = {
+  leads: 'leads:export',
+  companies: 'companies:export',
+  contacts: 'contacts:export',
+  deals: 'deals:export',
 };
 
 /** Caches an import (or a change to the records) can affect. */
@@ -46,6 +54,7 @@ export const IMPORT_INVALIDATES = [
   ['leads'],
   ['companies'],
   ['contacts'],
+  ['deals'],
   ['dashboard'],
   ['search'],
 ] as const;
@@ -53,11 +62,11 @@ export const IMPORT_INVALIDATES = [
 /** Longest cell the API accepts. */
 export const IMPORT_MAX_CELL = 5000;
 
-export function importFields(resource: DataResource): readonly ImportFieldDef[] {
+export function importFields(resource: ImportResource): readonly ImportFieldDef[] {
   return IMPORT_FIELDS[resource] as readonly ImportFieldDef[];
 }
 
-const ownFields = (resource: DataResource, fields: readonly ImportCustomField[]) =>
+const ownFields = (resource: ImportResource, fields: readonly ImportCustomField[]) =>
   fields.filter((f) => f.resource === resource).sort((a, b) => a.order - b.order);
 
 /** How the API reads a custom field's cells, shown under the mapping dropdown. */
@@ -89,7 +98,7 @@ export function customImportHint(field: Pick<ImportCustomField, 'type' | 'option
 
 /** The resource's custom fields as import targets (`cf:<key>`), in field order. */
 export function customImportFields(
-  resource: DataResource,
+  resource: ImportResource,
   fields: readonly ImportCustomField[],
 ): ImportFieldChoice[] {
   return ownFields(resource, fields).map((f) => ({
@@ -102,7 +111,7 @@ export function customImportFields(
 }
 
 export function fieldLabel(
-  resource: DataResource,
+  resource: ImportResource,
   key: string | null,
   fields: readonly ImportCustomField[] = [],
 ): string {
@@ -131,7 +140,7 @@ export function headerKey(value: string): string {
  * "renewal_date" and "RENEWAL-DATE" all find the "Renewal date" field).
  */
 export function autoMap(
-  resource: DataResource,
+  resource: ImportResource,
   headers: readonly string[],
   fields: readonly ImportCustomField[] = [],
 ): ColumnMapping {
@@ -166,7 +175,7 @@ export function assignField(mapping: ColumnMapping, column: number, key: string 
 }
 
 /** Required groups not yet covered, as labels ("First name or Full name"). */
-export function missingRequired(resource: DataResource, mapping: ColumnMapping): string[] {
+export function missingRequired(resource: ImportResource, mapping: ColumnMapping): string[] {
   const mapped = new Set(mapping.filter((k): k is string => k !== null));
   return IMPORT_REQUIRED[resource]
     .filter((group) => !group.some((key) => mapped.has(key)))
@@ -179,7 +188,7 @@ export function missingRequired(resource: DataResource, mapping: ColumnMapping):
  * the import the way the built-in requirements do.
  */
 export function requiredCustomFields(
-  resource: DataResource,
+  resource: ImportResource,
   mapping: ColumnMapping,
   fields: readonly ImportCustomField[],
 ): { key: string; label: string; mapped: boolean }[] {
@@ -259,7 +268,7 @@ export interface TemplateColumn {
 
 /** The columns of a blank import template, in import order. */
 export function templateColumns(
-  resource: DataResource,
+  resource: ImportResource,
   fields: readonly ImportCustomField[] = [],
 ): TemplateColumn[] {
   return [
@@ -273,7 +282,7 @@ export function templateColumns(
   ];
 }
 
-export function templateCsv(resource: DataResource, fields: readonly ImportCustomField[] = []): string {
+export function templateCsv(resource: ImportResource, fields: readonly ImportCustomField[] = []): string {
   return `${csvLine(templateColumns(resource, fields).map((c) => c.label))}\r\n`;
 }
 
@@ -281,7 +290,10 @@ export function templateCsv(resource: DataResource, fields: readonly ImportCusto
  * The same template as an Excel workbook: dropdowns for dropdown and checkbox
  * fields, date-formatted date columns, and each column's hint on selection.
  */
-export function templateXlsx(resource: DataResource, fields: readonly ImportCustomField[] = []): Uint8Array {
+export function templateXlsx(
+  resource: ImportResource,
+  fields: readonly ImportCustomField[] = [],
+): Uint8Array {
   const { plural } = DATA_RESOURCE_LABELS[resource];
   const sentence = (text: string) => (/[.…!?]$/.test(text) ? text : `${text}.`);
   const columns: XlsxTemplateColumn[] = templateColumns(resource, fields).map(({ label, hint, field }) => {
@@ -306,5 +318,5 @@ export function templateXlsx(resource: DataResource, fields: readonly ImportCust
   });
 }
 
-export const templateFilename = (resource: DataResource, kind: 'csv' | 'xlsx' = 'csv') =>
+export const templateFilename = (resource: ImportResource, kind: 'csv' | 'xlsx' = 'csv') =>
   `${DATA_RESOURCE_LABELS[resource].plural}-import-template.${kind}`;

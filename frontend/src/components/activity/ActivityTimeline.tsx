@@ -2,16 +2,21 @@ import { cfKeyOf, type ActivityDTO, type CustomFieldDTO, type DataResource } fro
 import {
   ArrowRight,
   ArrowRightLeft,
+  BadgeCheck,
   Building2,
   CircleCheckBig,
   CirclePlus,
+  CircleX,
   ContactRound,
   FileUp,
   FileX,
+  Handshake,
   NotebookPen,
   Pencil,
+  RotateCcw,
   SquarePlus,
   Trash,
+  Trophy,
   UserPlus,
   UserRound,
   UserRoundCheck,
@@ -22,7 +27,9 @@ import { Link } from 'react-router';
 import { useCustomFields } from '@/features/custom-fields/api';
 import { customFieldDisplayText } from '@/features/custom-fields/format';
 import { ACTIVITY_RESOURCE } from '@/features/custom-fields/meta';
+import { usePipelineIndex } from '@/features/deals/api';
 import { useCurrency, useLeadStatuses } from '@/features/leads/hooks';
+import { usePermission } from '@/hooks/usePermission';
 import { cn, formatDateTime, formatRelative } from '@/lib/utils';
 
 const FIELD_LABELS: Record<string, string> = {
@@ -52,6 +59,14 @@ const FIELD_LABELS: Record<string, string> = {
   description: 'description',
   status: 'status',
   ownerId: 'owner',
+  stage: 'stage',
+  pipeline: 'pipeline',
+  probability: 'probability',
+  expectedCloseDate: 'expected close date',
+  company: 'company',
+  contact: 'contact',
+  lead: 'lead',
+  reason: 'close reason',
 };
 
 const ICONS: Record<ActivityDTO['type'], ReactNode> = {
@@ -60,6 +75,15 @@ const ICONS: Record<ActivityDTO['type'], ReactNode> = {
   'lead.status_changed': <ArrowRightLeft />,
   'lead.assigned': <UserRoundCheck />,
   'lead.deleted': <Trash />,
+  'lead.converted': <BadgeCheck />,
+  'deal.created': <Handshake />,
+  'deal.updated': <Pencil />,
+  'deal.stage_changed': <ArrowRightLeft />,
+  'deal.assigned': <UserRoundCheck />,
+  'deal.won': <Trophy />,
+  'deal.lost': <CircleX />,
+  'deal.reopened': <RotateCcw />,
+  'deal.deleted': <Trash />,
   'company.created': <Building2 />,
   'company.updated': <Pencil />,
   'company.deleted': <Trash />,
@@ -82,14 +106,24 @@ const TONES: Partial<Record<ActivityDTO['type'], string>> = {
   'company.created': 'text-primary',
   'contact.created': 'text-primary',
   'file.uploaded': 'text-primary',
+  'lead.converted': 'text-success',
+  'deal.created': 'text-primary',
+  'deal.won': 'text-success',
+  'deal.lost': 'text-danger',
 };
 
-const DELETED_TYPES = new Set<ActivityDTO['type']>(['lead.deleted', 'company.deleted', 'contact.deleted']);
+const DELETED_TYPES = new Set<ActivityDTO['type']>([
+  'lead.deleted',
+  'company.deleted',
+  'contact.deleted',
+  'deal.deleted',
+]);
 
 const THIS_RECORD: Record<ActivityDTO['entityType'], string> = {
   lead: 'this lead',
   company: 'this company',
   contact: 'this contact',
+  deal: 'this deal',
   member: 'the workspace',
 };
 
@@ -98,6 +132,7 @@ function entityPath(a: ActivityDTO): string | null {
   if (a.entityType === 'lead') return `/leads/${a.entityId}`;
   if (a.entityType === 'company') return `/companies/${a.entityId}`;
   if (a.entityType === 'contact') return `/contacts/${a.entityId}`;
+  if (a.entityType === 'deal') return `/deals/${a.entityId}`;
   return null;
 }
 
@@ -181,8 +216,20 @@ function CustomFieldChanges({ changes }: { changes: CustomFieldChange[] }) {
   );
 }
 
-function useDescribe(lookup: FieldLookup) {
+const OBJECT_ID = /^[a-f\d]{24}$/i;
+
+/** The deal a lead was converted into (its id is recorded as the change's new value). */
+function convertedDealId(a: ActivityDTO): string | null {
+  const id = a.changes?.deal?.to;
+  return typeof id === 'string' && OBJECT_ID.test(id) ? id : null;
+}
+
+function useDescribe(lookup: FieldLookup, items: ActivityDTO[]) {
   const { get } = useLeadStatuses();
+  // Stage keys are stored; labels come from the pipelines (fetched only when there's a stage move to show).
+  const canViewDeals = usePermission('deals:view');
+  const hasStageMoves = items.some((a) => a.type === 'deal.stage_changed');
+  const pipelines = usePipelineIndex(canViewDeals && hasStageMoves);
   return (a: ActivityDTO, showEntity: boolean): ReactNode => {
     const path = entityPath(a);
     const entity =
@@ -223,9 +270,76 @@ function useDescribe(lookup: FieldLookup) {
       }
       case 'lead.assigned':
         return <>changed the owner of {entity ?? 'this lead'}</>;
+      case 'lead.converted': {
+        const dealId = convertedDealId(a);
+        const deal = a.detail ? (
+          dealId && canViewDeals ? (
+            <Link to={`/deals/${dealId}`} className="font-medium text-fg hover:text-primary">
+              {a.detail}
+            </Link>
+          ) : (
+            <span className="font-medium text-fg">{a.detail}</span>
+          )
+        ) : null;
+        return (
+          <>
+            converted {entity ?? 'this lead'} into {deal ? <>the deal {deal}</> : 'a deal'}
+          </>
+        );
+      }
+      case 'deal.created':
+        return <>created {entity ? <>the deal {entity}</> : 'this deal'}</>;
+      case 'deal.deleted':
+        return <>deleted the deal {entity ?? ''}</>;
+      case 'deal.assigned':
+        return <>changed the owner of {entity ?? 'this deal'}</>;
+      case 'deal.stage_changed': {
+        const stage = a.changes?.stage;
+        const pipeline = a.changes?.pipeline;
+        const fromPipeline = typeof pipeline?.from === 'string' ? pipeline.from : null;
+        const toPipeline = typeof pipeline?.to === 'string' ? pipeline.to : null;
+        const from = typeof stage?.from === 'string' ? pipelines.stage(stage.from, fromPipeline).label : null;
+        const to = typeof stage?.to === 'string' ? pipelines.stage(stage.to, toPipeline).label : null;
+        const into = toPipeline ? pipelines.byId.get(toPipeline)?.name : undefined;
+        return (
+          <>
+            moved {entity ?? 'this deal'}
+            {from && to && (
+              <>
+                {' '}
+                from <span className="font-medium text-fg">{from}</span> to{' '}
+                <span className="font-medium text-fg">{to}</span>
+              </>
+            )}
+            {into && (
+              <>
+                {' '}
+                in <span className="font-medium text-fg">{into}</span>
+              </>
+            )}
+          </>
+        );
+      }
+      case 'deal.won':
+        return (
+          <>
+            won {entity ?? 'this deal'}
+            {detail && <> · {detail}</>}
+          </>
+        );
+      case 'deal.lost':
+        return (
+          <>
+            marked {entity ?? 'this deal'} as lost
+            {detail && <> · {detail}</>}
+          </>
+        );
+      case 'deal.reopened':
+        return <>reopened {entity ?? 'this deal'}</>;
       case 'lead.updated':
       case 'company.updated':
-      case 'contact.updated': {
+      case 'contact.updated':
+      case 'deal.updated': {
         const fields = [...new Set(Object.keys(a.changes ?? {}).map((k) => changeLabel(a, k, lookup)))].slice(
           0,
           3,
@@ -294,7 +408,7 @@ export function ActivityTimeline({
 }) {
   const lookup = useFieldLookup();
   const currency = useCurrency();
-  const describe = useDescribe(lookup);
+  const describe = useDescribe(lookup, items);
   return (
     <ol className="relative space-y-5 before:absolute before:top-2 before:bottom-2 before:left-[15px] before:w-px before:bg-border">
       {items.map((a, i) => {

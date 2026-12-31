@@ -1,7 +1,9 @@
 import type { CompanySize } from './companies.js';
 import type { CustomFieldValues } from './customFields.js';
 import type { DataResource, SearchType } from './data.js';
+import type { DealStageDef, DealStatus } from './deals.js';
 import type { FileCategory } from './files.js';
+import type { GoalAssigneeType, GoalMetric, GoalPeriod, GoalStatus } from './goals.js';
 import type { LeadSource, LeadStatusDef } from './leads.js';
 import type { DataScope, Permission } from './permissions.js';
 import type { Plan, PlanLimits } from './plans.js';
@@ -114,7 +116,18 @@ export interface OrganizationDTO {
   timezone: string;
   currency: string;
   leadStatuses: LeadStatusDef[];
+  dealSettings: DealSettings;
   createdAt: string;
+}
+
+/** How the workspace closes deals. */
+export interface DealSettings {
+  /** Offered when a deal is marked lost (people can also type their own). */
+  lostReasons: string[];
+  /** Offered when a deal is marked won (always optional). */
+  wonReasons: string[];
+  /** Marking a deal lost needs a reason. */
+  requireLostReason: boolean;
 }
 
 export interface MeResponse {
@@ -219,6 +232,15 @@ export type ActivityType =
   | 'lead.status_changed'
   | 'lead.assigned'
   | 'lead.deleted'
+  | 'lead.converted'
+  | 'deal.created'
+  | 'deal.updated'
+  | 'deal.stage_changed'
+  | 'deal.assigned'
+  | 'deal.won'
+  | 'deal.lost'
+  | 'deal.reopened'
+  | 'deal.deleted'
   | 'company.created'
   | 'company.updated'
   | 'company.deleted'
@@ -233,7 +255,7 @@ export type ActivityType =
   | 'member.invited'
   | 'member.joined';
 
-export type ActivityEntityType = 'lead' | 'company' | 'contact' | 'member';
+export type ActivityEntityType = 'lead' | 'company' | 'contact' | 'deal' | 'member';
 
 export interface ActivityDTO {
   id: string;
@@ -292,12 +314,181 @@ export interface CompanyDTO {
   updatedAt: string;
 }
 
-/** A lead, company or contact a task, note or file belongs to. */
+/** A lead, company, contact or deal a task, note or file belongs to. */
 export interface RelatedRef {
   type: RelatedType;
   id: string;
-  /** Person's full name or company name ("Deleted record" if it no longer exists). */
+  /** Person's full name, company name or deal title ("Deleted record" if it no longer exists). */
   label: string;
+}
+
+export interface LeadRef {
+  id: string;
+  fullName: string;
+}
+
+export interface ContactRef {
+  id: string;
+  fullName: string;
+  email: string | null;
+}
+
+export interface PipelineRef {
+  id: string;
+  name: string;
+}
+
+export interface PipelineDTO {
+  id: string;
+  name: string;
+  /** New deals go here unless another pipeline is picked. Exactly one pipeline is the default. */
+  isDefault: boolean;
+  stages: DealStageDef[];
+  /** Open deals in the pipeline (all of them, not only the caller's). */
+  openDeals: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface DealDTO {
+  id: string;
+  title: string;
+  value: number;
+  /** value × probability. */
+  weightedValue: number;
+  pipeline: PipelineRef;
+  /** Stage key in the pipeline. Closed deals keep the stage they closed in. */
+  stage: string;
+  status: DealStatus;
+  /** 0–100. The stage's unless set by hand; 100 when won, 0 when lost. */
+  probability: number;
+  /** True when someone set the probability by hand (moving stages then keeps it). */
+  customProbability: boolean;
+  /** "YYYY-MM-DD". */
+  expectedCloseDate: string | null;
+  /** When it was won or lost. */
+  closedAt: string | null;
+  lostReason: string | null;
+  wonReason: string | null;
+  closeNote: string | null;
+  lead: LeadRef | null;
+  company: CompanyRef | null;
+  contact: ContactRef | null;
+  owner: UserRef | null;
+  tags: string[];
+  description: string | null;
+  /** Values of the workspace's custom fields. Empty fields are left out. */
+  customFields: CustomFieldValues;
+  rank: number;
+  stageEnteredAt: string;
+  lastActivityAt: string | null;
+  createdBy: UserRef | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface DealBoardColumn {
+  stage: string;
+  total: number;
+  totalValue: number;
+  weightedValue: number;
+  deals: DealDTO[];
+}
+
+/** Open deals of one pipeline, by stage. */
+export interface DealBoardResponse {
+  pipeline: PipelineDTO;
+  columns: DealBoardColumn[];
+}
+
+export interface LeadConvertResult {
+  lead: LeadDTO;
+  deal: DealDTO;
+  /** The company the deal was linked to (existing or new). */
+  company: CompanyRef | null;
+  /** The contact the deal was linked to (existing or new). */
+  contact: ContactRef | null;
+  createdCompany: boolean;
+  createdContact: boolean;
+}
+
+export interface GoalAssigneeDTO {
+  type: GoalAssigneeType;
+  id: string | null;
+  /** "Everyone", the team's name or the member's name. */
+  label: string;
+}
+
+export interface GoalProgress {
+  /** First and last day of the period ("YYYY-MM-DD", inclusive), in the workspace's time zone. */
+  startDate: string;
+  endDate: string;
+  current: number;
+  /** current / target (can pass 1). */
+  ratio: number;
+  /** Share of the period gone, 0..1. */
+  elapsed: number;
+  status: GoalStatus;
+  /** Running total at the end of each day of the period so far. */
+  series: { date: string; value: number }[];
+  /** The period before, for repeating goals. */
+  previous: { startDate: string; endDate: string; current: number; ratio: number } | null;
+}
+
+export interface GoalDTO {
+  id: string;
+  name: string;
+  metric: GoalMetric;
+  target: number;
+  period: GoalPeriod;
+  /** Custom period only. */
+  startDate: string | null;
+  endDate: string | null;
+  assignee: GoalAssigneeDTO;
+  pipeline: PipelineRef | null;
+  progress: GoalProgress;
+  createdBy: UserRef | null;
+  canEdit: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface DealDashboard {
+  totals: {
+    openCount: number;
+    openValue: number;
+    weightedValue: number;
+    wonThisMonth: number;
+    wonThisMonthCount: number;
+    wonLastMonth: number;
+    wonLastMonthCount: number;
+    /** Won ÷ closed over the last 90 days; null with nothing closed. */
+    winRate: number | null;
+    /** Average value of deals won in the last 90 days. */
+    avgWonValue: number | null;
+    /** Average days from created to won, last 90 days. */
+    avgCycleDays: number | null;
+    /** Open deals with no activity for longer than their stage allows. */
+    rotting: number;
+    /** Open deals whose expected close date has passed. */
+    overdue: number;
+  };
+  /** Open deals of the default pipeline by stage. */
+  pipeline: {
+    id: string;
+    name: string;
+    stages: (DealStageDef & { count: number; value: number; weightedValue: number })[];
+  } | null;
+  /** Open deals by month of expected close: this month and the next five. */
+  forecast: { month: string; count: number; value: number; weightedValue: number }[];
+  /** Won deals by month: the last six, ending with this one. */
+  wonTrend: { month: string; count: number; value: number }[];
+  /** Why deals were lost in the last 90 days, most common first. */
+  lostReasons: { reason: string; count: number; value: number }[];
+  /** Open deals closing in the next 14 days, or already overdue. */
+  closingSoon: DealDTO[];
+  /** Revenue won this month by owner (team and org scopes). */
+  leaderboard: { user: UserRef; wonValue: number; wonCount: number }[];
 }
 
 export interface ContactDTO {

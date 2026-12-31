@@ -12,6 +12,7 @@ import {
   ContactRound,
   Ellipsis,
   GripVertical,
+  Handshake,
   Pencil,
   Plus,
   RotateCw,
@@ -47,7 +48,12 @@ import { useUpgrade } from '@/lib/upgrade-store';
 import { cn } from '@/lib/utils';
 import { SettingsSectionHeader } from './SettingsLayout';
 
-const RESOURCE_ICONS = { leads: <Users />, companies: <Building2 />, contacts: <ContactRound /> };
+const RESOURCE_ICONS = {
+  leads: <Users />,
+  companies: <Building2 />,
+  contacts: <ContactRound />,
+  deals: <Handshake />,
+};
 
 const EXAMPLES: Record<DataResource, FieldPreset[]> = {
   leads: [
@@ -67,6 +73,12 @@ const EXAMPLES: Record<DataResource, FieldPreset[]> = {
     { label: 'Preferred channel', type: 'select', options: ['Email', 'Phone', 'WhatsApp'] },
     { label: 'Birthday', type: 'date' },
     { label: 'Booking link', type: 'url' },
+  ],
+  deals: [
+    { label: 'Deal type', type: 'select', options: ['New business', 'Expansion', 'Renewal'] },
+    { label: 'Contract length (months)', type: 'number' },
+    { label: 'Competitors', type: 'multiselect', options: ['Incumbent', 'Spreadsheet', 'In-house'] },
+    { label: 'Signed contract', type: 'url', helpText: 'Link to the countersigned order form' },
   ],
 };
 
@@ -480,7 +492,7 @@ export function CustomFieldsPage() {
 
   const all = query.data;
   const byResource = useMemo(() => {
-    const out: Record<DataResource, CustomFieldDTO[]> = { leads: [], companies: [], contacts: [] };
+    const out: Record<DataResource, CustomFieldDTO[]> = { leads: [], companies: [], contacts: [], deals: [] };
     for (const f of all ?? []) out[f.resource]?.push(f);
     return out;
   }, [all]);
@@ -524,7 +536,7 @@ export function CustomFieldsPage() {
     <div>
       <SettingsSectionHeader
         title="Custom fields"
-        description="Track what matters to your team on leads, companies and contacts."
+        description="Track what matters to your team on leads, companies, contacts and deals."
         actions={
           <Button leftIcon={<Plus className="size-4" />} onClick={() => openCreate()} disabled={!all}>
             New field

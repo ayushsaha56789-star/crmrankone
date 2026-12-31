@@ -46,6 +46,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { Tabs, type TabItem } from '@/components/ui/tabs';
 import { useContacts } from '@/features/contacts/api';
 import { CustomFieldsCard } from '@/features/custom-fields/CustomFieldsCard';
+import { RecordDealsCard } from '@/features/deals/RecordDealsCard';
 import { useContactDrawer } from '@/features/contacts/contact-drawer-store';
 import { FilesPanel } from '@/features/files/FilesPanel';
 import { useLeads } from '@/features/leads/api';
@@ -415,41 +416,44 @@ function OverviewTab({ company: c }: { company: CompanyDTO }) {
         />
       </div>
 
-      <Card className="lg:self-start">
-        <CardHeader>
-          <CardTitle>About this company</CardTitle>
-        </CardHeader>
-        <CardContent className="pt-3 text-sm">
-          <dl className="space-y-2.5">
-            <div className="flex justify-between gap-3">
-              <dt className="text-fg-subtle">Domain</dt>
-              <dd className="truncate">{c.domain ?? '—'}</dd>
-            </div>
-            <div className="flex justify-between gap-3">
-              <dt className="text-fg-subtle">Contacts</dt>
-              <dd className="tabular">{c.contactCount}</dd>
-            </div>
-            <div className="flex justify-between gap-3">
-              <dt className="text-fg-subtle">Leads</dt>
-              <dd className="tabular">{c.leadCount}</dd>
-            </div>
-            <div className="flex justify-between gap-3">
-              <dt className="text-fg-subtle">Created</dt>
-              <dd title={formatDateTime(c.createdAt)}>{formatDate(c.createdAt)}</dd>
-            </div>
-            <div className="flex justify-between gap-3">
-              <dt className="text-fg-subtle">Created by</dt>
-              <dd className="truncate">{c.createdBy?.fullName ?? '—'}</dd>
-            </div>
-            <div className="flex justify-between gap-3">
-              <dt className="flex items-center gap-1 text-fg-subtle">
-                <Clock className="size-3.5" /> Last activity
-              </dt>
-              <dd>{formatRelative(c.lastActivityAt ?? c.updatedAt)}</dd>
-            </div>
-          </dl>
-        </CardContent>
-      </Card>
+      <div className="space-y-6 lg:self-start">
+        <Card>
+          <CardHeader>
+            <CardTitle>About this company</CardTitle>
+          </CardHeader>
+          <CardContent className="pt-3 text-sm">
+            <dl className="space-y-2.5">
+              <div className="flex justify-between gap-3">
+                <dt className="text-fg-subtle">Domain</dt>
+                <dd className="truncate">{c.domain ?? '—'}</dd>
+              </div>
+              <div className="flex justify-between gap-3">
+                <dt className="text-fg-subtle">Contacts</dt>
+                <dd className="tabular">{c.contactCount}</dd>
+              </div>
+              <div className="flex justify-between gap-3">
+                <dt className="text-fg-subtle">Leads</dt>
+                <dd className="tabular">{c.leadCount}</dd>
+              </div>
+              <div className="flex justify-between gap-3">
+                <dt className="text-fg-subtle">Created</dt>
+                <dd title={formatDateTime(c.createdAt)}>{formatDate(c.createdAt)}</dd>
+              </div>
+              <div className="flex justify-between gap-3">
+                <dt className="text-fg-subtle">Created by</dt>
+                <dd className="truncate">{c.createdBy?.fullName ?? '—'}</dd>
+              </div>
+              <div className="flex justify-between gap-3">
+                <dt className="flex items-center gap-1 text-fg-subtle">
+                  <Clock className="size-3.5" /> Last activity
+                </dt>
+                <dd>{formatRelative(c.lastActivityAt ?? c.updatedAt)}</dd>
+              </div>
+            </dl>
+          </CardContent>
+        </Card>
+        <RecordDealsCard record={{ type: 'company', id: c.id, label: c.name }} />
+      </div>
     </div>
   );
 }

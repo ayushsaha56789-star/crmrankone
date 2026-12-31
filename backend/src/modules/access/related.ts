@@ -4,14 +4,15 @@ import { ApiError } from '../../lib/errors.js';
 import type { Principal } from '../auth/principal.js';
 import { Company, type CompanyDoc } from '../companies/company.model.js';
 import { Contact, type ContactDoc } from '../contacts/contact.model.js';
+import { Deal, type DealDoc } from '../deals/deal.model.js';
 import { Lead, type LeadDoc } from '../leads/lead.model.js';
 import { fullName } from '../users/user.mapper.js';
 import { User } from '../users/user.model.js';
-import { and, companyScope, contactScope, leadScope } from './scope.js';
+import { and, companyScope, contactScope, dealScope, leadScope } from './scope.js';
 
 /**
  * Helpers for the records that tasks, notes and files hang off (a lead, a
- * company or a contact). Access to the child always follows access to the parent.
+ * company, a contact or a deal). Access to the child always follows access to the parent.
  */
 
 export interface RelatedInput {
@@ -23,12 +24,14 @@ const PERMISSION: Record<RelatedType, { view: Permission; edit: Permission }> = 
   lead: { view: 'leads:view', edit: 'leads:update' },
   company: { view: 'companies:view', edit: 'companies:manage' },
   contact: { view: 'contacts:view', edit: 'contacts:manage' },
+  deal: { view: 'deals:view', edit: 'deals:manage' },
 };
 
 export const RELATED_NOUN: Record<RelatedType, string> = {
   lead: 'Lead',
   company: 'Company',
   contact: 'Contact',
+  deal: 'Deal',
 };
 
 export function canEditRelatedType(principal: Principal, type: RelatedType): boolean {
@@ -39,7 +42,13 @@ export function canViewRelatedType(principal: Principal, type: RelatedType): boo
   return principal.permissions.has(PERMISSION[type].view);
 }
 
-type LabelledDoc = { _id: Types.ObjectId; firstName?: string; lastName?: string | null; name?: string };
+type LabelledDoc = {
+  _id: Types.ObjectId;
+  firstName?: string;
+  lastName?: string | null;
+  name?: string;
+  title?: string;
+};
 
 /** Finds records of one type by id with their label, optionally inside the caller's scope. */
 async function findLabelled(
@@ -60,6 +69,11 @@ async function findLabelled(
       ? and<ContactDoc>(byId, await contactScope<ContactDoc>(principal))
       : byId;
     docs = await Contact.find(filter).select('firstName lastName').lean<LabelledDoc[]>();
+  } else if (type === 'deal') {
+    const filter: QueryFilter<DealDoc> = principal
+      ? and<DealDoc>(byId, await dealScope<DealDoc>(principal))
+      : byId;
+    docs = await Deal.find(filter).select('title').lean<LabelledDoc[]>();
   } else {
     const filter: QueryFilter<CompanyDoc> = principal
       ? and<CompanyDoc>(byId, await companyScope<CompanyDoc>(principal))
@@ -71,7 +85,9 @@ async function findLabelled(
     label:
       type === 'company'
         ? (d.name ?? '')
-        : fullName({ firstName: d.firstName ?? '', lastName: d.lastName ?? null }),
+        : type === 'deal'
+          ? (d.title ?? '')
+          : fullName({ firstName: d.firstName ?? '', lastName: d.lastName ?? null }),
   }));
 }
 
@@ -158,6 +174,7 @@ export async function touchRelated(ref: RelatedInput, at = new Date()): Promise<
   const update = { $set: { lastActivityAt: at } };
   if (ref.type === 'lead') await Lead.updateOne({ _id: ref.id }, update);
   else if (ref.type === 'contact') await Contact.updateOne({ _id: ref.id }, update);
+  else if (ref.type === 'deal') await Deal.updateOne({ _id: ref.id }, update);
   else await Company.updateOne({ _id: ref.id }, update);
 }
 
@@ -167,6 +184,36 @@ export async function assertActiveMember(userId: string | null | undefined, fiel
   if (!(await User.exists({ _id: userId, status: 'active' }))) {
     throw ApiError.validation({ [field]: ['Choose an active member of this workspace'] });
   }
+}
+
+/** A contact the caller may link a deal to: they must be able to see it. */
+export async function linkableContact(
+  principal: Principal,
+  contactId: string,
+  field = 'contactId',
+): Promise<{ id: string; companyId: Types.ObjectId | null }> {
+  const contact = principal.permissions.has('contacts:view')
+    ? await Contact.findOne(and<ContactDoc>({ _id: contactId }, await contactScope<ContactDoc>(principal)))
+        .select('companyId')
+        .lean()
+    : null;
+  if (!contact) throw ApiError.validation({ [field]: ['Choose a contact you can see'] });
+  return { id: String(contact._id), companyId: contact.companyId ?? null };
+}
+
+/** A lead the caller may link a deal to: they must be able to see it. */
+export async function linkableLead(
+  principal: Principal,
+  leadId: string,
+  field = 'leadId',
+): Promise<{ id: string; companyId: Types.ObjectId | null }> {
+  const lead = principal.permissions.has('leads:view')
+    ? await Lead.findOne(and<LeadDoc>({ _id: leadId }, await leadScope<LeadDoc>(principal)))
+        .select('companyId')
+        .lean()
+    : null;
+  if (!lead) throw ApiError.validation({ [field]: ['Choose a lead you can see'] });
+  return { id: String(lead._id), companyId: lead.companyId ?? null };
 }
 
 /** A company the caller may link a lead or contact to: they must be able to see it. */

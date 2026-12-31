@@ -2,7 +2,7 @@ import { cfKeyOf, cfToken, type CustomFieldDTO } from './customFields.js';
 import type { DataResource } from './data.js';
 
 /**
- * Columns of the leads, companies and contacts tables. Each person can pick
+ * Columns of the leads, companies, contacts and deals tables. Each person can pick
  * and order their own (a list layout); custom fields are columns `cf.<key>`.
  */
 
@@ -63,6 +63,27 @@ export const LIST_COLUMNS: Record<DataResource, readonly ListColumnDef[]> = {
     { key: 'mobile', label: 'Mobile', defaultVisible: false },
     { key: 'department', label: 'Department', defaultVisible: false },
     { key: 'location', label: 'Location', defaultVisible: false },
+    { key: 'created', label: 'Created', sort: 'createdAt', defaultVisible: false },
+    { key: 'updated', label: 'Updated', sort: 'updatedAt', defaultVisible: false },
+  ],
+  deals: [
+    { key: 'name', label: 'Deal', sort: 'title', defaultVisible: true, locked: true },
+    { key: 'value', label: 'Value', sort: 'value', defaultVisible: true },
+    { key: 'stage', label: 'Stage', defaultVisible: true },
+    { key: 'status', label: 'Status', defaultVisible: true },
+    { key: 'closeDate', label: 'Expected close', sort: 'expectedCloseDate', defaultVisible: true },
+    { key: 'owner', label: 'Owner', defaultVisible: true },
+    { key: 'company', label: 'Company', defaultVisible: true },
+    { key: 'probability', label: 'Probability', sort: 'probability', defaultVisible: false },
+    { key: 'weighted', label: 'Weighted value', defaultVisible: false },
+    { key: 'contact', label: 'Contact', defaultVisible: false },
+    { key: 'lead', label: 'Lead', defaultVisible: false },
+    { key: 'pipeline', label: 'Pipeline', defaultVisible: false },
+    { key: 'inStage', label: 'In stage', sort: 'stageEnteredAt', defaultVisible: false },
+    { key: 'closedAt', label: 'Closed', sort: 'closedAt', defaultVisible: false },
+    { key: 'reason', label: 'Won / lost reason', defaultVisible: false },
+    { key: 'tags', label: 'Tags', defaultVisible: false },
+    { key: 'activity', label: 'Last activity', sort: 'lastActivityAt', defaultVisible: false },
     { key: 'created', label: 'Created', sort: 'createdAt', defaultVisible: false },
     { key: 'updated', label: 'Updated', sort: 'updatedAt', defaultVisible: false },
   ],

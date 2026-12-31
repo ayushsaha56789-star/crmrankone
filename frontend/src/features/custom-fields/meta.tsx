@@ -65,4 +65,5 @@ export const ACTIVITY_RESOURCE: Record<string, DataResource | undefined> = {
   lead: 'leads',
   company: 'companies',
   contact: 'contacts',
+  deal: 'deals',
 };

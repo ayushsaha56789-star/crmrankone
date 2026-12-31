@@ -6,7 +6,7 @@ import {
   optionalDomain,
   PLAN_CATALOG,
   type ActivityType,
-  type DataResource,
+  type ImportResource,
   type importRequestSchema,
   type ImportResult,
   type RelatedType,
@@ -60,13 +60,13 @@ interface Match {
 const MAX_ISSUES = 200;
 const CHUNK = 500;
 
-const ENTITY: Record<DataResource, { type: RelatedType; created: ActivityType; updated: ActivityType }> = {
+const ENTITY: Record<ImportResource, { type: RelatedType; created: ActivityType; updated: ActivityType }> = {
   leads: { type: 'lead', created: 'lead.created', updated: 'lead.updated' },
   companies: { type: 'company', created: 'company.created', updated: 'company.updated' },
   contacts: { type: 'contact', created: 'contact.created', updated: 'contact.updated' },
 };
 
-const modelFor = (resource: DataResource): AnyModel =>
+const modelFor = (resource: ImportResource): AnyModel =>
   (resource === 'leads' ? Lead : resource === 'companies' ? Company : Contact) as unknown as AnyModel;
 
 /** "https://www.acme.com/x" or "Acme.com" -> "acme.com"; null if it isn't a domain. */
@@ -77,7 +77,7 @@ function domainOf(value: unknown): string | null {
 }
 
 /** How a row is matched to an existing record (and to earlier rows of the same file). */
-function keyFor(resource: DataResource, input: Data): string | null {
+function keyFor(resource: ImportResource, input: Data): string | null {
   if (resource !== 'companies') {
     return typeof input.email === 'string' && input.email.trim()
       ? `email:${input.email.trim().toLowerCase()}`
@@ -101,7 +101,7 @@ const isDuplicateKey = (err: unknown) =>
   ((err as { code?: number }).code === 11000 ||
     ((err as { writeErrors?: { code?: number }[] }).writeErrors ?? []).some((e) => e.code === 11000));
 
-function labelOf(resource: DataResource, doc: Data): string | null {
+function labelOf(resource: ImportResource, doc: Data): string | null {
   if (resource === 'companies') return typeof doc.name === 'string' ? doc.name : null;
   return typeof doc.firstName === 'string'
     ? fullName({ firstName: doc.firstName, lastName: (doc.lastName as string | null | undefined) ?? null })
@@ -111,7 +111,7 @@ function labelOf(resource: DataResource, doc: Data): string | null {
 /** Existing records with the same email / domain / name, and whether the caller may edit each. */
 async function findExisting(
   principal: Principal,
-  resource: DataResource,
+  resource: ImportResource,
   rows: ParsedRow[],
   wantEditable: boolean,
 ): Promise<Map<string, Match>> {
@@ -239,11 +239,12 @@ async function insertChunked(
  */
 export async function runImport(
   principal: Principal,
-  resource: DataResource,
+  resource: ImportResource,
   body: ImportRequest,
   req: Request,
 ): Promise<ImportResult> {
-  if (!principal.permissions.has(RESOURCE_ACCESS[resource].import)) throw ApiError.forbidden();
+  const permission = RESOURCE_ACCESS[resource].import;
+  if (!permission || !principal.permissions.has(permission)) throw ApiError.forbidden();
   assertFeature(principal.plan, 'dataImport');
   const customFields = await fieldsFor(principal.orgId, resource);
   const unknown = unknownFields(resource, body.rows, new Set(customFields.map((f) => f.key)));

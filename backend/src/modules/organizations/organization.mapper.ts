@@ -1,5 +1,19 @@
-import type { OrganizationDTO } from '@rankone/shared';
+import {
+  DEFAULT_LOST_REASONS,
+  DEFAULT_WON_REASONS,
+  type DealSettings,
+  type OrganizationDTO,
+} from '@rankone/shared';
 import type { OrganizationDoc } from './organization.model.js';
+
+/** Deal settings with defaults for workspaces created before deals existed. */
+export function toDealSettings(stored: Partial<DealSettings> | null | undefined): DealSettings {
+  return {
+    lostReasons: [...(stored?.lostReasons ?? DEFAULT_LOST_REASONS)],
+    wonReasons: [...(stored?.wonReasons ?? DEFAULT_WON_REASONS)],
+    requireLostReason: stored?.requireLostReason ?? true,
+  };
+}
 
 export function toOrganizationDTO(org: OrganizationDoc): OrganizationDTO {
   return {
@@ -15,6 +29,7 @@ export function toOrganizationDTO(org: OrganizationDoc): OrganizationDTO {
       color,
       category,
     })),
+    dealSettings: toDealSettings(org.dealSettings),
     createdAt: org.createdAt.toISOString(),
   };
 }

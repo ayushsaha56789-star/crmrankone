@@ -3,6 +3,7 @@ import { z } from 'zod';
 import {
   leadBoardQuerySchema,
   leadBulkSchema,
+  leadConvertSchema,
   leadCreateSchema,
   leadListQuerySchema,
   leadMoveSchema,
@@ -11,6 +12,7 @@ import {
 } from '@rankone/shared';
 import { requirePermission } from '../../middleware/auth.js';
 import { endpoint } from '../../middleware/endpoint.js';
+import { convertLead } from '../deals/convert.service.js';
 import * as leads from './leads.service.js';
 
 const idParams = z.strictObject({ id: objectIdSchema });
@@ -76,6 +78,16 @@ leadsRouter.patch(
   endpoint({ params: idParams, body: leadMoveSchema }, ({ auth, params, body }) =>
     leads.moveLead(auth, params.id, body),
   ),
+);
+
+// Creating the company or contact too needs companies:manage / contacts:manage (checked in the service).
+leadsRouter.post(
+  '/:id/convert',
+  requirePermission('leads:update', 'deals:manage'),
+  endpoint({ params: idParams, body: leadConvertSchema }, async ({ auth, params, body, res }) => {
+    res.status(201);
+    return convertLead(auth, params.id, body);
+  }),
 );
 
 leadsRouter.delete(

@@ -1,5 +1,11 @@
 import { z } from 'zod';
-import { DATA_RESOURCES, IMPORT_DUPLICATE_MODES, IMPORT_MAX_ROWS, SEARCH_TYPES } from '../data.js';
+import {
+  DATA_RESOURCES,
+  IMPORT_DUPLICATE_MODES,
+  IMPORT_MAX_ROWS,
+  IMPORT_RESOURCES,
+  SEARCH_TYPES,
+} from '../data.js';
 import { csvList, noAngleBrackets, objectIdSchema, tagsSchema } from './common.js';
 
 // ── Saved views ────────────────────────────────────────────────────────────
@@ -42,7 +48,10 @@ export const savedViewUpdateSchema = z
 
 // ── Import ─────────────────────────────────────────────────────────────────
 
-export const importResourceParamsSchema = z.strictObject({ resource: z.enum(DATA_RESOURCES) });
+export const importResourceParamsSchema = z.strictObject({ resource: z.enum(IMPORT_RESOURCES) });
+
+/** Every list can be exported, including deals (which can't be imported yet). */
+export const exportResourceParamsSchema = z.strictObject({ resource: z.enum(DATA_RESOURCES) });
 
 /**
  * Rows are already mapped to field keys by the web app ({ firstName, email, … }).

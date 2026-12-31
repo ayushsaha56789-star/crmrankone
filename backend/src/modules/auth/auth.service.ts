@@ -26,6 +26,8 @@ import { toOrganizationDTO } from '../organizations/organization.mapper.js';
 import { Organization } from '../organizations/organization.model.js';
 import { toRoleDTO } from '../roles/role.mapper.js';
 import { Role } from '../roles/role.model.js';
+import { Pipeline } from '../pipelines/pipeline.model.js';
+import { seedDefaultPipeline } from '../pipelines/pipelines.service.js';
 import { seedSystemRoles } from '../roles/roles.service.js';
 import { Invite } from '../users/invite.model.js';
 import { fullName, toUserDTO } from '../users/user.mapper.js';
@@ -226,6 +228,7 @@ export async function register(input: RegisterInput, req: Request): Promise<Auth
       const roles = await seedSystemRoles();
       const admin = roles.find((r) => r.key === 'admin');
       if (!admin) throw new Error('Admin role was not seeded');
+      await seedDefaultPipeline();
       return User.create({
         email: input.email,
         firstName: input.firstName,
@@ -249,6 +252,7 @@ export async function register(input: RegisterInput, req: Request): Promise<Auth
       Promise.all([
         User.deleteMany({ orgId: org._id }),
         Role.deleteMany({ orgId: org._id }),
+        Pipeline.deleteMany({ orgId: org._id }),
         Organization.deleteOne({ _id: org._id }),
       ]),
     );

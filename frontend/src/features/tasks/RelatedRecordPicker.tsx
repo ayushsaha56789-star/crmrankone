@@ -1,4 +1,10 @@
-import { RELATED_TYPE_LABELS, type LeadDTO, type Paginated, type RelatedRef } from '@rankone/shared';
+import {
+  RELATED_TYPE_LABELS,
+  type DealDTO,
+  type LeadDTO,
+  type Paginated,
+  type RelatedRef,
+} from '@rankone/shared';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { Search, X } from 'lucide-react';
 import { useState } from 'react';
@@ -12,6 +18,8 @@ import { useDebounce } from '@/hooks/useDebounce';
 import { usePermission } from '@/hooks/usePermission';
 import { api } from '@/lib/client';
 import { RELATED_ICONS } from '@/lib/related';
+
+const DealIcon = RELATED_ICONS.deal;
 
 function useLeadSearch(q: string, enabled: boolean) {
   return useQuery({
@@ -28,13 +36,28 @@ function useLeadSearch(q: string, enabled: boolean) {
   });
 }
 
+function useDealSearch(q: string, enabled: boolean) {
+  return useQuery({
+    queryKey: ['deals', 'search', q],
+    queryFn: ({ signal }) =>
+      api.get<Paginated<DealDTO>>(
+        '/deals',
+        { q: q || undefined, limit: 5, sortBy: 'updatedAt:desc' },
+        { signal },
+      ),
+    placeholderData: keepPreviousData,
+    staleTime: 15_000,
+    enabled,
+  });
+}
+
 /** "leads, companies and contacts" for the types the role can search. */
 function joinNouns(nouns: string[]): string {
   if (nouns.length <= 1) return nouns[0] ?? '';
   return `${nouns.slice(0, -1).join(', ')} and ${nouns[nouns.length - 1]}`;
 }
 
-/** Picks the lead, company or contact a task belongs to. Only searches record types the role can see. */
+/** Picks the lead, deal, company or contact a task belongs to. Only searches record types the role can see. */
 export function RelatedRecordPicker({
   id,
   value,
@@ -49,6 +72,7 @@ export function RelatedRecordPicker({
   const canLeads = usePermission('leads:view');
   const canCompanies = usePermission('companies:view');
   const canContacts = usePermission('contacts:view');
+  const canDeals = usePermission('deals:view');
   const [text, setText] = useState('');
   const [focused, setFocused] = useState(false);
   const q = useDebounce(text.trim(), 200);
@@ -56,8 +80,9 @@ export function RelatedRecordPicker({
   const leads = useLeadSearch(q, active && canLeads);
   const companies = useCompanySearch(q, active && canCompanies);
   const contacts = useContactSearch(q, active && canContacts);
+  const deals = useDealSearch(q, active && canDeals);
 
-  if (!canLeads && !canCompanies && !canContacts) {
+  if (!canLeads && !canCompanies && !canContacts && !canDeals) {
     return <p className="text-sm text-fg-subtle">Your role can't link tasks to records.</p>;
   }
 
@@ -66,6 +91,8 @@ export function RelatedRecordPicker({
       <div className="flex h-9 items-center gap-2 rounded-lg border border-border bg-surface-2/60 pr-1 pl-2 text-sm">
         {value.type === 'company' ? (
           <CompanyLogo name={value.label} size="xs" />
+        ) : value.type === 'deal' ? (
+          <DealIcon className="size-4 text-fg-subtle" />
         ) : (
           <Avatar name={value.label} size="xs" />
         )}
@@ -98,6 +125,23 @@ export function RelatedRecordPicker({
         : [],
     },
     {
+      key: 'deals',
+      heading: 'Deals',
+      options: canDeals
+        ? (deals.data?.results ?? []).map((d) => ({
+            key: `deal-${d.id}`,
+            label: d.title,
+            description: d.company?.name ?? undefined,
+            icon: (
+              <span className="flex size-6 items-center justify-center rounded-md bg-surface-2 text-fg-muted">
+                <DealIcon className="size-3.5" />
+              </span>
+            ),
+            onSelect: () => pick({ type: 'deal', id: d.id, label: d.title }),
+          }))
+        : [],
+    },
+    {
       key: 'contacts',
       heading: 'Contacts',
       options: canContacts
@@ -125,15 +169,20 @@ export function RelatedRecordPicker({
     },
   ];
 
-  const searchable = [canLeads && 'leads', canCompanies && 'companies', canContacts && 'contacts'].filter(
-    (n): n is string => Boolean(n),
-  );
+  const searchable = [
+    canLeads && 'leads',
+    canDeals && 'deals',
+    canCompanies && 'companies',
+    canContacts && 'contacts',
+  ].filter((n): n is string => Boolean(n));
   const only = searchable.length === 1;
   const OnlyIcon = canLeads
     ? RELATED_ICONS.lead
-    : canCompanies
-      ? RELATED_ICONS.company
-      : RELATED_ICONS.contact;
+    : canDeals
+      ? RELATED_ICONS.deal
+      : canCompanies
+        ? RELATED_ICONS.company
+        : RELATED_ICONS.contact;
 
   return (
     <div onFocus={() => setFocused(true)}>
@@ -142,7 +191,7 @@ export function RelatedRecordPicker({
         value={text}
         onValueChange={setText}
         groups={groups}
-        loading={leads.isFetching || companies.isFetching || contacts.isFetching}
+        loading={leads.isFetching || companies.isFetching || contacts.isFetching || deals.isFetching}
         placeholder={`Search ${joinNouns(searchable)}…`}
         invalid={invalid}
         leftIcon={only ? <OnlyIcon /> : <Search />}

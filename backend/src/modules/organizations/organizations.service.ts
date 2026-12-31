@@ -1,6 +1,6 @@
 import type { Request } from 'express';
 import type { z } from 'zod';
-import type { LeadStatusDef, OrganizationDTO, updateOrganizationSchema } from '@rankone/shared';
+import type { DealSettings, LeadStatusDef, OrganizationDTO, updateOrganizationSchema } from '@rankone/shared';
 import { cache } from '../../lib/cache.js';
 import { runAsSystem } from '../../lib/context.js';
 import { ApiError } from '../../lib/errors.js';
@@ -20,6 +20,7 @@ export interface OrgSettings {
   timezone: string;
   currency: string;
   leadStatuses: LeadStatusDef[];
+  dealSettings: DealSettings;
 }
 
 /** Workspace settings used on hot paths (status validation, dashboards). Cached for 5 minutes. */
@@ -33,6 +34,7 @@ export async function getOrgSettings(orgId: string): Promise<OrgSettings> {
     timezone: org.timezone,
     currency: org.currency,
     leadStatuses: org.leadStatuses,
+    dealSettings: org.dealSettings,
   };
   await cache().set(settingsKey(orgId), settings, 300);
   return settings;
@@ -69,10 +71,14 @@ export async function updateOrganization(
       }
     }
   }
+  // Deal settings change key by key, so saving the reasons never resets the toggle.
+  const { dealSettings, ...rest } = input;
+  const $set: Record<string, unknown> = { ...rest };
+  for (const [key, value] of Object.entries(dealSettings ?? {})) $set[`dealSettings.${key}`] = value;
   const org = await runAsSystem(() =>
     Organization.findByIdAndUpdate(
       principal.orgId,
-      { $set: input },
+      { $set },
       { returnDocument: 'after', runValidators: true },
     ).lean(),
   );

@@ -26,7 +26,12 @@ import { CUSTOM_FIELD_TYPE_ICONS } from './meta';
 
 export type CustomFieldPatch = Record<string, StoredValue | null>;
 
-const NOUN: Record<DataResource, string> = { leads: 'lead', companies: 'company', contacts: 'contact' };
+const NOUN: Record<DataResource, string> = {
+  leads: 'lead',
+  companies: 'company',
+  contacts: 'contact',
+  deals: 'deal',
+};
 const WIDE = new Set<CustomFieldDTO['type']>(['textarea', 'multiselect']);
 
 /** The message to show inline for a failed save, or null when it isn't about this field. */

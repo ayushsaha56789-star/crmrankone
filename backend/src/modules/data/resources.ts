@@ -2,6 +2,7 @@ import type { ZodType } from 'zod';
 import {
   companyListQuerySchema,
   contactListQuerySchema,
+  dealListQuerySchema,
   leadListQuerySchema,
   type DataResource,
   type Permission,
@@ -10,7 +11,7 @@ import {
 /** Per list: the permissions for viewing, importing and exporting, and its filter schema. */
 export const RESOURCE_ACCESS: Record<
   DataResource,
-  { view: Permission; import: Permission; export: Permission; listQuery: ZodType }
+  { view: Permission; import: Permission | null; export: Permission; listQuery: ZodType }
 > = {
   leads: {
     view: 'leads:view',
@@ -29,6 +30,12 @@ export const RESOURCE_ACCESS: Record<
     import: 'contacts:import',
     export: 'contacts:export',
     listQuery: contactListQuerySchema,
+  },
+  deals: {
+    view: 'deals:view',
+    import: null,
+    export: 'deals:export',
+    listQuery: dealListQuerySchema,
   },
 };
 

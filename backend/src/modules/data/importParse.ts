@@ -18,7 +18,7 @@ import {
   type CustomFieldDTO,
   type CustomFieldShape,
   type CustomFieldValue,
-  type DataResource,
+  type ImportResource,
   type LeadSource,
   type LeadStatusDef,
 } from '@rankone/shared';
@@ -51,7 +51,7 @@ export interface ParseContext {
   customFields: CustomFieldDTO[];
 }
 
-const FIELD_KEYS: Record<DataResource, Set<string>> = {
+const FIELD_KEYS: Record<ImportResource, Set<string>> = {
   leads: new Set(IMPORT_FIELDS.leads.map((f) => f.key)),
   companies: new Set(IMPORT_FIELDS.companies.map((f) => f.key)),
   contacts: new Set(IMPORT_FIELDS.contacts.map((f) => f.key)),
@@ -59,7 +59,7 @@ const FIELD_KEYS: Record<DataResource, Set<string>> = {
 
 /** Keys in the submitted rows that aren't import fields (or `cf:<key>` custom fields) for this resource. */
 export function unknownFields(
-  resource: DataResource,
+  resource: ImportResource,
   rows: Record<string, string>[],
   customKeys: ReadonlySet<string> = new Set(),
 ): string[] {
@@ -249,7 +249,7 @@ const copy = (row: Record<string, string>, input: Record<string, unknown>, keys:
   for (const key of keys) if (row[key] !== undefined) input[key] = row[key];
 };
 
-const SCHEMAS: Record<DataResource, { create: ZodType; update: ZodType }> = {
+const SCHEMAS: Record<ImportResource, { create: ZodType; update: ZodType }> = {
   leads: { create: leadCreateSchema, update: leadUpdateSchema },
   companies: { create: companyCreateSchema, update: companyUpdateSchema },
   contacts: { create: contactCreateSchema, update: contactUpdateSchema },
@@ -257,7 +257,7 @@ const SCHEMAS: Record<DataResource, { create: ZodType; update: ZodType }> = {
 
 /** Raw CSV strings -> candidate input. Parsing problems become issues; nothing is validated yet. */
 export function transformRow(
-  resource: DataResource,
+  resource: ImportResource,
   raw: Record<string, string>,
   ctx: ParseContext,
 ): TransformedRow {
@@ -355,7 +355,7 @@ export function transformRow(
  * or update schema (fills in an existing one, so no field is required).
  */
 export function validateRow(
-  resource: DataResource,
+  resource: ImportResource,
   input: Record<string, unknown>,
   mode: 'create' | 'update',
   customFields: readonly CustomFieldShape[] = [],

@@ -11,14 +11,17 @@ interface TagInputProps {
   id?: string;
   max?: number;
   invalid?: boolean;
+  /** Tags to suggest; defaults to the tags in use on leads. */
+  suggestions?: readonly string[];
 }
 
 /** Chips input: Enter or comma adds, Backspace removes the last tag, suggestions from tags in use. */
-export function TagInput({ value, onChange, id, max = 20, invalid }: TagInputProps) {
+export function TagInput({ value, onChange, id, max = 20, invalid, suggestions: given }: TagInputProps) {
   const [draft, setDraft] = useState('');
   const [focused, setFocused] = useState(false);
   const listId = useId();
-  const { data: allTags = [] } = useLeadTags();
+  const leadTags = useLeadTags(given === undefined);
+  const allTags = given ?? leadTags.data ?? [];
 
   const add = (raw: string) => {
     const tag = raw.trim().toLowerCase().slice(0, 32);

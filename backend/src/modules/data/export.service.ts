@@ -4,10 +4,12 @@ import type { Cursor, QueryFilter } from 'mongoose';
 import {
   COMPANY_SIZE_LABELS,
   customFieldText,
+  DEAL_STATUS_LABELS,
   EXPORT_MAX_ROWS,
   LEAD_SOURCE_LABELS,
   type CompanySize,
   type DataResource,
+  type DealStatus,
   type LeadSource,
 } from '@rankone/shared';
 import { ApiError } from '../../lib/errors.js';
@@ -21,10 +23,14 @@ import { Contact } from '../contacts/contact.model.js';
 import { contactListFilter } from '../contacts/contacts.service.js';
 import { fieldsFor } from '../customFields/customFields.service.js';
 import { sortFor } from '../customFields/values.js';
+import { DEAL_POPULATE } from '../deals/deal.mapper.js';
+import { Deal } from '../deals/deal.model.js';
+import { dealListFilter } from '../deals/deals.service.js';
 import { LEAD_POPULATE } from '../leads/lead.mapper.js';
 import { Lead } from '../leads/lead.model.js';
 import { leadListFilter } from '../leads/leads.service.js';
 import { getOrgSettings } from '../organizations/organizations.service.js';
+import { pipelinesById } from '../pipelines/pipelines.service.js';
 import { fullName } from '../users/user.mapper.js';
 import { CSV_BOM, csvRow } from './csv.js';
 import { queryStringToObject, RESOURCE_ACCESS } from './resources.js';
@@ -113,6 +119,37 @@ async function builtInColumns(principal: Principal, resource: DataResource): Pro
       { header: 'Notes', value: (r) => r.description },
     ];
   }
+  if (resource === 'deals') {
+    const pipelines = await pipelinesById();
+    const pipelineOf = (r: Row) => pipelines.get(String(r.pipelineId));
+    const stageLabel = (r: Row) =>
+      pipelineOf(r)?.stages.find((s) => s.key === r.stage)?.label ?? (r.stage as string | null);
+    const value = (r: Row) => (typeof r.value === 'number' ? r.value : 0);
+    const probability = (r: Row) => (typeof r.probability === 'number' ? r.probability : 0);
+    return [
+      { header: 'Deal', value: (r) => r.title },
+      { header: 'Value', value },
+      { header: 'Weighted value', value: (r) => Math.round(value(r) * probability(r)) / 100 },
+      { header: 'Pipeline', value: (r) => pipelineOf(r)?.name ?? null },
+      { header: 'Stage', value: stageLabel },
+      { header: 'Status', value: (r) => DEAL_STATUS_LABELS[r.status as DealStatus] ?? r.status },
+      { header: 'Probability', value: (r) => `${probability(r)}%` },
+      { header: 'Expected close', value: (r) => r.expectedCloseDate },
+      { header: 'Closed', value: (r) => date(r.closedAt) },
+      { header: 'Lost reason', value: (r) => r.lostReason },
+      { header: 'Won reason', value: (r) => r.wonReason },
+      { header: 'Company', value: (r) => nameOf(r.companyId) },
+      { header: 'Contact', value: (r) => person(r.contactId) },
+      { header: 'Contact email', value: (r) => emailOf(r.contactId) },
+      { header: 'Lead', value: (r) => person(r.leadId) },
+      { header: 'Tags', value: (r) => r.tags },
+      { header: 'Owner', value: (r) => person(r.ownerId) },
+      { header: 'Owner email', value: (r) => emailOf(r.ownerId) },
+      { header: 'Created', value: (r) => date(r.createdAt) },
+      { header: 'Last activity', value: (r) => date(r.lastActivityAt) },
+      { header: 'Notes', value: (r) => r.description },
+    ];
+  }
   return [
     { header: 'First name', value: (r) => r.firstName },
     { header: 'Last name', value: (r) => r.lastName },
@@ -159,6 +196,15 @@ async function openCursor(
       .sort(sort)
       .limit(EXPORT_MAX_ROWS)
       .populate({ path: 'ownerId', select: USER_REF })
+      .lean<Row[]>()
+      .cursor(options) as unknown as Cursor<Row>;
+  }
+  if (resource === 'deals') {
+    const filter = await dealListFilter(principal, query as never);
+    return Deal.find(filter)
+      .sort(sort)
+      .limit(EXPORT_MAX_ROWS)
+      .populate(DEAL_POPULATE)
       .lean<Row[]>()
       .cursor(options) as unknown as Cursor<Row>;
   }

@@ -1,14 +1,23 @@
 /**
- * Record lists that support saved views, CSV import and CSV export.
+ * Record lists with saved views, custom fields, column layouts and CSV export.
  */
-export const DATA_RESOURCES = ['leads', 'companies', 'contacts'] as const;
+export const DATA_RESOURCES = ['leads', 'companies', 'contacts', 'deals'] as const;
 export type DataResource = (typeof DATA_RESOURCES)[number];
 
 export const DATA_RESOURCE_LABELS: Record<DataResource, { singular: string; plural: string }> = {
   leads: { singular: 'lead', plural: 'leads' },
   companies: { singular: 'company', plural: 'companies' },
   contacts: { singular: 'contact', plural: 'contacts' },
+  deals: { singular: 'deal', plural: 'deals' },
 };
+
+/** Lists that can also be imported from a spreadsheet. */
+export const IMPORT_RESOURCES = ['leads', 'companies', 'contacts'] as const;
+export type ImportResource = (typeof IMPORT_RESOURCES)[number];
+
+export function isImportResource(resource: DataResource): resource is ImportResource {
+  return (IMPORT_RESOURCES as readonly string[]).includes(resource);
+}
 
 // ── Saved views ────────────────────────────────────────────────────────────
 
@@ -191,9 +200,9 @@ export const IMPORT_FIELDS = {
     place.tags,
     place.description,
   ],
-} as const satisfies Record<DataResource, readonly ImportFieldDef[]>;
+} as const satisfies Record<ImportResource, readonly ImportFieldDef[]>;
 
-export type ImportFieldKey<R extends DataResource> = (typeof IMPORT_FIELDS)[R][number]['key'];
+export type ImportFieldKey<R extends ImportResource> = (typeof IMPORT_FIELDS)[R][number]['key'];
 
 /**
  * Import rows name a custom field `cf:<key>`. (Elsewhere it's `cf.<key>`, but
@@ -209,14 +218,14 @@ export function importCfKeyOf(field: string): string | null {
 }
 
 /** At least one field of each group must be mapped (e.g. a first name or a full name). */
-export const IMPORT_REQUIRED: Record<DataResource, readonly (readonly string[])[]> = {
+export const IMPORT_REQUIRED: Record<ImportResource, readonly (readonly string[])[]> = {
   leads: [['firstName', 'fullName']],
   companies: [['name']],
   contacts: [['firstName', 'fullName']],
 };
 
 /** How an imported row is matched to an existing record. */
-export const IMPORT_MATCH_LABEL: Record<DataResource, string> = {
+export const IMPORT_MATCH_LABEL: Record<ImportResource, string> = {
   leads: 'email',
   companies: 'domain or name',
   contacts: 'email',
@@ -227,7 +236,7 @@ export const IMPORT_MATCH_LABEL: Record<DataResource, string> = {
  * Exact alias matches win; `used` keys are skipped so two columns never map to one field.
  */
 export function guessImportField(
-  resource: DataResource,
+  resource: ImportResource,
   header: string,
   used: ReadonlySet<string> = new Set(),
 ): string | null {
@@ -252,11 +261,12 @@ export const EXPORT_MAX_ROWS = 50_000;
 
 // ── Search ─────────────────────────────────────────────────────────────────
 
-export const SEARCH_TYPES = ['lead', 'company', 'contact', 'task', 'note', 'file'] as const;
+export const SEARCH_TYPES = ['lead', 'deal', 'company', 'contact', 'task', 'note', 'file'] as const;
 export type SearchType = (typeof SEARCH_TYPES)[number];
 
 export const SEARCH_TYPE_LABELS: Record<SearchType, string> = {
   lead: 'Leads',
+  deal: 'Deals',
   company: 'Companies',
   contact: 'Contacts',
   task: 'Tasks',

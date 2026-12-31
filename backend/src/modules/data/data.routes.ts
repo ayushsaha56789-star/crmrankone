@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import { importRequestSchema, importResourceParamsSchema } from '@rankone/shared';
+import { exportResourceParamsSchema, importRequestSchema, importResourceParamsSchema } from '@rankone/shared';
 import { endpoint } from '../../middleware/endpoint.js';
 import { rateLimit } from '../../middleware/rateLimit.js';
 import { exportCsv } from './export.service.js';
@@ -30,7 +30,7 @@ exportsRouter.get(
     key: byUser,
     message: 'You have exported a lot recently. Please try again later.',
   }),
-  endpoint({ params: importResourceParamsSchema }, ({ auth, params, req, res }) =>
+  endpoint({ params: exportResourceParamsSchema }, ({ auth, params, req, res }) =>
     exportCsv(auth, params.resource, req, res),
   ),
 );

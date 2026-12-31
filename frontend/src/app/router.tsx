@@ -83,6 +83,21 @@ export const router = createBrowserRouter([
                 ),
               },
               {
+                path: 'deals',
+                lazy: page(() => import('@/features/deals/DealsPage').then((m) => m.DealsPage), 'deals:view'),
+              },
+              {
+                path: 'deals/:id',
+                lazy: page(
+                  () => import('@/features/deals/DealDetailPage').then((m) => m.DealDetailPage),
+                  'deals:view',
+                ),
+              },
+              {
+                path: 'goals',
+                lazy: page(() => import('@/features/goals/GoalsPage').then((m) => m.GoalsPage)),
+              },
+              {
                 path: 'companies',
                 lazy: page(
                   () => import('@/features/companies/CompaniesPage').then((m) => m.CompaniesPage),
@@ -138,6 +153,13 @@ export const router = createBrowserRouter([
                     path: 'fields',
                     lazy: page(
                       () => import('@/features/settings/CustomFieldsPage').then((m) => m.CustomFieldsPage),
+                      'settings:manage',
+                    ),
+                  },
+                  {
+                    path: 'pipelines',
+                    lazy: page(
+                      () => import('@/features/settings/PipelinesPage').then((m) => m.PipelinesPage),
                       'settings:manage',
                     ),
                   },

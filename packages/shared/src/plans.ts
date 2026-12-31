@@ -20,6 +20,8 @@ export interface PlanLimits {
   maxCustomFields: number | null;
   /** File storage across the workspace, in megabytes. */
   maxStorageMb: number | null;
+  /** Deal pipelines. */
+  maxPipelines: number | null;
   aiCreditsMonthly: number | null;
   features: Record<PlanFeature, boolean>;
 }
@@ -42,6 +44,7 @@ export const PLAN_CATALOG: Record<Plan, PlanInfo> = {
       maxCustomRoles: 0,
       maxCustomFields: 5,
       maxStorageMb: 1024,
+      maxPipelines: 1,
       aiCreditsMonthly: 50,
       features: {
         customRoles: false,
@@ -63,6 +66,7 @@ export const PLAN_CATALOG: Record<Plan, PlanInfo> = {
       maxCustomRoles: 15,
       maxCustomFields: 50,
       maxStorageMb: 100 * 1024,
+      maxPipelines: 10,
       aiCreditsMonthly: 2000,
       features: {
         customRoles: true,
@@ -84,6 +88,7 @@ export const PLAN_CATALOG: Record<Plan, PlanInfo> = {
       maxCustomRoles: null,
       maxCustomFields: null,
       maxStorageMb: null,
+      maxPipelines: null,
       aiCreditsMonthly: null,
       features: {
         customRoles: true,

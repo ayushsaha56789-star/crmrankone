@@ -705,7 +705,7 @@ describe('list layouts', () => {
     for (const columns of [['bogus'], ['cf.ghost'], ['industry'], [], ['cf.$where']]) {
       expect((await put(admin, columns)).status, JSON.stringify(columns)).toBe(400);
     }
-    expect((await api().get('/v1/list-layouts/deals').set(bearer(admin))).status).toBe(400);
+    expect((await api().get('/v1/list-layouts/widgets').set(bearer(admin))).status).toBe(400);
   });
 
   it('drops deleted custom fields and resets', async () => {

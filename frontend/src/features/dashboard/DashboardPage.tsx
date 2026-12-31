@@ -13,11 +13,9 @@ import {
   Zap,
 } from 'lucide-react';
 import { motion } from 'motion/react';
-import type { ReactNode } from 'react';
 import { Link } from 'react-router';
 import { Area, AreaChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { ActivityTimeline } from '@/components/activity/ActivityTimeline';
-import { AnimatedNumber } from '@/components/motion/AnimatedNumber';
 import { fadeUp, staggerContainer } from '@/components/motion/variants';
 import { RequirePermission } from '@/components/auth/guards';
 import { Avatar } from '@/components/ui/avatar';
@@ -28,64 +26,20 @@ import { EmptyState } from '@/components/ui/empty-state';
 import { Skeleton } from '@/components/ui/skeleton';
 import { useCurrency, useLeadStatuses } from '@/features/leads/hooks';
 import { useLeadDrawer } from '@/features/leads/lead-drawer-store';
+import { GoalsCard } from '@/features/goals/GoalsCard';
 import { MyTasksCard } from '@/features/tasks/MyTasksCard';
 import { usePermission } from '@/hooks/usePermission';
 import { useAuth } from '@/lib/auth-store';
 import { api } from '@/lib/client';
 import { cn, formatCurrency, formatPercent, greeting } from '@/lib/utils';
+import { DealSection, SectionHeading } from './DealSection';
+import { Kpi } from './Kpi';
 
 function useSummary() {
   return useQuery({
     queryKey: ['dashboard', 'summary'],
     queryFn: ({ signal }) => api.get<DashboardSummary>('/dashboard/summary', undefined, { signal }),
   });
-}
-
-function Kpi({
-  label,
-  icon,
-  value,
-  format,
-  footer,
-  accent,
-}: {
-  label: string;
-  icon: ReactNode;
-  value: number;
-  format?: (n: number) => string;
-  footer?: ReactNode;
-  accent: string;
-}) {
-  return (
-    <motion.div
-      variants={fadeUp}
-      whileHover={{ y: -3 }}
-      transition={{ type: 'spring', stiffness: 400, damping: 28 }}
-    >
-      <Card className="group relative h-full overflow-hidden p-5 transition-shadow hover:shadow-lift">
-        <div
-          aria-hidden
-          className="pointer-events-none absolute -top-10 -right-10 size-32 rounded-full opacity-0 blur-2xl transition-opacity duration-500 group-hover:opacity-60"
-          style={{ backgroundColor: accent }}
-        />
-        <div className="relative flex items-center justify-between">
-          <span className="text-[13px] font-medium text-fg-muted">{label}</span>
-          <span
-            className="flex size-8 items-center justify-center rounded-lg [&_svg]:size-4"
-            style={{ backgroundColor: `${accent}1a`, color: accent }}
-          >
-            {icon}
-          </span>
-        </div>
-        <AnimatedNumber
-          value={value}
-          format={format}
-          className="relative mt-3 block font-mono text-[28px] font-semibold tracking-tight tabular"
-        />
-        {footer && <div className="relative mt-1 text-xs text-fg-subtle">{footer}</div>}
-      </Card>
-    </motion.div>
-  );
 }
 
 function Delta({ current, previous }: { current: number; previous: number }) {
@@ -415,6 +369,7 @@ function Dashboard() {
   const summary = useSummary();
   const currency = useCurrency();
   const canTasks = usePermission('tasks:view');
+  const canDeals = usePermission('deals:view');
   const firstName = me?.user.firstName ?? '';
 
   return (
@@ -445,7 +400,10 @@ function Dashboard() {
           />
         </Card>
       ) : summary.data && summary.data.totals.leads === 0 ? (
-        <Welcome />
+        <div className="space-y-8">
+          <Welcome />
+          <DealSection hideWhenEmpty />
+        </div>
       ) : summary.data ? (
         <div className="space-y-6">
           <motion.div
@@ -495,6 +453,28 @@ function Dashboard() {
               transition={{ delay: 0.15 }}
             >
               <MyTasksCard />
+            </motion.div>
+          )}
+
+          {canDeals ? (
+            <>
+              <DealSection />
+              <SectionHeading
+                title="Leads"
+                actions={
+                  <Link to="/leads" className={buttonClasses('ghost', 'xs')}>
+                    All leads <ArrowRight className="size-3" />
+                  </Link>
+                }
+              />
+            </>
+          ) : (
+            <motion.div
+              initial={{ opacity: 0, y: 10 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ delay: 0.2 }}
+            >
+              <GoalsCard />
             </motion.div>
           )}
 

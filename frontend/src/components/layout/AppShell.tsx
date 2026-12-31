@@ -4,6 +4,7 @@ import { useLocation, useOutlet } from 'react-router';
 import { pageTransition } from '@/components/motion/variants';
 import { CompanyFormDrawer } from '@/features/companies/CompanyFormDrawer';
 import { ContactFormDrawer } from '@/features/contacts/ContactFormDrawer';
+import { DealFormDrawer } from '@/features/deals/DealFormDrawer';
 import { LeadFormDrawer } from '@/features/leads/LeadFormDrawer';
 import { useLeadDrawer } from '@/features/leads/lead-drawer-store';
 import { TaskFormDialog } from '@/features/tasks/TaskFormDialog';
@@ -61,6 +62,7 @@ export function AppShell() {
       <LeadFormDrawer />
       <CompanyFormDrawer />
       <ContactFormDrawer />
+      <DealFormDrawer />
       <TaskFormDialog />
     </div>
   );

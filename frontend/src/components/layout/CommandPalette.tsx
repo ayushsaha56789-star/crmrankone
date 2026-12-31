@@ -13,6 +13,7 @@ import {
   Clock3,
   ContactRound,
   FileText,
+  Handshake,
   KeyRound,
   LayoutDashboard,
   LogOut,
@@ -25,6 +26,7 @@ import {
   SquareKanban,
   SquarePlus,
   StickyNote,
+  Target,
   UserRound,
   UserRoundPlus,
   Users,
@@ -39,6 +41,7 @@ import { Spinner } from '@/components/ui/spinner';
 import { useCompanyDrawer } from '@/features/companies/company-drawer-store';
 import { CompanyLogo } from '@/features/companies/CompanyLogo';
 import { useContactDrawer } from '@/features/contacts/contact-drawer-store';
+import { useDealDrawer } from '@/features/deals/deal-drawer-store';
 import { useLeadDrawer } from '@/features/leads/lead-drawer-store';
 import {
   highlightParts,
@@ -100,13 +103,19 @@ function Highlight({ text, query }: { text: string; query: string }) {
   );
 }
 
-const TYPE_ICON: Record<'task' | 'note' | 'file', ReactNode> = {
+const TYPE_ICON: Record<'deal' | 'task' | 'note' | 'file', ReactNode> = {
+  deal: <Handshake />,
   task: <SquareCheckBig />,
   note: <StickyNote />,
   file: <FileText />,
 };
 
-const RELATED_LABEL: Record<RelatedType, string> = { lead: 'Lead', company: 'Company', contact: 'Contact' };
+const RELATED_LABEL: Record<RelatedType, string> = {
+  lead: 'Lead',
+  company: 'Company',
+  contact: 'Contact',
+  deal: 'Deal',
+};
 
 /** A 24px slot so avatars, logos and icons line up. */
 function HitIcon({ type, title }: { type: SearchType; title: string }) {
@@ -163,6 +172,7 @@ function HitRow({ hit, query, onOpen }: { hit: SearchHit; query: string; onOpen:
 }
 
 function RecentIcon({ entry }: { entry: RecentEntry }) {
+  if (entry.type === 'deal') return <HitIcon type="deal" title={entry.title} />;
   if (entry.type === 'company') {
     return (
       <span className="flex size-6 shrink-0 items-center justify-center">
@@ -186,10 +196,13 @@ export function CommandPalette() {
   const canManageCompanies = usePermission('companies:manage');
   const canViewContacts = usePermission('contacts:view');
   const canManageContacts = usePermission('contacts:manage');
+  const canViewDeals = usePermission('deals:view');
+  const canManageDeals = usePermission('deals:manage');
   const canViewTasks = usePermission('tasks:view');
   const canManageTasks = usePermission('tasks:manage');
   const openCompany = useCompanyDrawer((s) => s.openCreate);
   const openContact = useContactDrawer((s) => s.openCreate);
+  const openDeal = useDealDrawer((s) => s.openCreate);
   const openTask = useTaskDialog((s) => s.openCreate);
   const recent = useRecentRecords();
   const [query, setQuery] = useState('');
@@ -264,7 +277,8 @@ export function CommandPalette() {
               >
                 <RadixDialog.Title className="sr-only">Command palette</RadixDialog.Title>
                 <RadixDialog.Description className="sr-only">
-                  Search leads, companies, contacts, tasks, notes and files, jump to pages and run actions
+                  Search leads, deals, companies, contacts, tasks, notes and files, jump to pages and run
+                  actions
                 </RadixDialog.Description>
                 <Command loop label="Command palette">
                   <div className="flex items-center gap-3 border-b border-border px-4">
@@ -355,6 +369,15 @@ export function CommandPalette() {
                           Create lead
                         </Item>
                       )}
+                      {canManageDeals && (
+                        <Item
+                          icon={<Handshake />}
+                          value="Create deal opportunity"
+                          onSelect={() => run(() => openDeal())}
+                        >
+                          Create deal
+                        </Item>
+                      )}
                       {canManageCompanies && (
                         <Item
                           icon={<Building2 />}
@@ -411,6 +434,31 @@ export function CommandPalette() {
                           </Item>
                         </>
                       )}
+                      {canViewDeals && (
+                        <>
+                          <Item
+                            icon={<Handshake />}
+                            value="Deals opportunities"
+                            onSelect={() => run(() => navigate('/deals'))}
+                          >
+                            Deals
+                          </Item>
+                          <Item
+                            icon={<SquareKanban />}
+                            value="Deal board sales pipeline kanban"
+                            onSelect={() => run(() => navigate('/deals?view=board'))}
+                          >
+                            Deal pipeline
+                          </Item>
+                        </>
+                      )}
+                      <Item
+                        icon={<Target />}
+                        value="Goals targets quota"
+                        onSelect={() => run(() => navigate('/goals'))}
+                      >
+                        Goals
+                      </Item>
                       {canViewCompanies && (
                         <Item icon={<Building2 />} onSelect={() => run(() => navigate('/companies'))}>
                           Companies

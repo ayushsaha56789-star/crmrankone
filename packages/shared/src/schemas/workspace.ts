@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { DATA_SCOPES, PERMISSIONS } from '../permissions.js';
 import { LEAD_STATUS_CATEGORIES } from '../leads.js';
 import { emailSchema, objectIdSchema, optionalText, timeZoneSchema } from './common.js';
+import { dealSettingsSchema } from './deals.js';
 
 export const inviteMemberSchema = z.strictObject({
   email: emailSchema,
@@ -72,6 +73,8 @@ export const updateOrganizationSchema = z.strictObject({
     .refine((list) => new Set(list.map((s) => s.key)).size === list.length, 'Status keys must be unique')
     .refine((list) => list.some((s) => s.category === 'open'), 'Keep at least one open status')
     .optional(),
+  /** Win/loss reasons and whether losing needs one. Only the keys sent change. */
+  dealSettings: dealSettingsSchema.optional(),
 });
 
 export type InviteMemberInput = z.input<typeof inviteMemberSchema>;

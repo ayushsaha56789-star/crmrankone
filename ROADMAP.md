@@ -19,7 +19,7 @@ Built in phases, following the CRM blueprint. ✅ done · 🟡 in progress · �
 - ✅ Fail-closed tenant plugin + isolation tests; RBAC guards; plan limits (402); audit log
 - ✅ Web: auth screens, single-flight token refresh, route/permission guards, settings (profile, security, members, teams, roles, workspace, audit)
 
-## Phase 2 — Core CRM 🟡
+## Phase 2 — Core CRM ✅
 
 - ✅ Leads: CRUD, search, URL-synced filters, sort, pagination, bulk actions, kanban board with drag & drop, activity timeline
 - ✅ Configurable lead statuses per workspace
@@ -37,9 +37,18 @@ Built in phases, following the CRM blueprint. ✅ done · 🟡 in progress · �
 - ✅ Custom fields on leads, companies and contacts: 11 types (text, long text, number, currency, date, checkbox, dropdown, multi-select, link, email, phone), required fields, help text, drag-to-reorder; values on forms, inline-editable on records, in the timeline, filters, sorting, CSV import and export
 - ✅ Per-user column layouts: pick, hide and reorder columns (built-in and custom) on every list, saved to the account
 
-## Phase 3 — Deals ⬜
+## Phase 3 — Deals ✅
 
-Deal pipeline (stages, probability, won/lost reasons), lead → deal conversion, goals, dashboard widgets.
+- ✅ Pipelines: several per workspace (plan limit), stages with probability, colour and a "rotting after N days" threshold; drag-to-reorder stage editor; default pipeline seeded for every workspace
+- ✅ Deals: value, probability (follows the stage or pinned), weighted value, expected close date, owner, tags, links to a lead, company and contact, custom fields, description
+- ✅ Deal board with drag & drop between stages, per-stage count, value and weighted value, Won/Lost drop zones; list view with filters, saved views, column layouts, bulk actions and CSV export
+- ✅ Won/lost as a status with workspace reasons (lost reason optionally required) and a closing note; reopen; confetti on a win
+- ✅ Deal page: stage tracker, timeline, tasks, notes, files, forecast; deals on lead, company and contact pages
+- ✅ Lead → deal conversion: one step that can also create the company and contact and update the lead's status
+- ✅ Goals: revenue won, deals won/created, leads created, tasks completed, monthly/quarterly/yearly or custom, for the workspace, a team or a person, with live progress and pace (on track / behind)
+- ✅ Dashboard widgets: pipeline value, weighted forecast, win rate, average deal size and sales cycle, stage funnel, six-month forecast and won trend, loss reasons, goals
+- ✅ Deals in ⌘K search, the command palette, the activity feed and the task/note/file pickers
+- ⬜ Follow-up: deal import from CSV/Excel
 
 ## Phase 4 — Email ⬜
 

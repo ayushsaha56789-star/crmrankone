@@ -10,6 +10,7 @@ import {
   PanelLeftOpen,
   Settings,
   SquareCheckBig,
+  Target,
   Users,
   X,
   type LucideIcon,
@@ -39,10 +40,11 @@ interface NavItem {
 const MAIN_NAV: NavItem[] = [
   { label: 'Dashboard', icon: LayoutDashboard, to: '/dashboard' },
   { label: 'Leads', icon: Users, to: '/leads', permission: 'leads:view' },
+  { label: 'Deals', icon: Handshake, to: '/deals', permission: 'deals:view' },
   { label: 'Companies', icon: Building2, to: '/companies', permission: 'companies:view' },
   { label: 'Contacts', icon: ContactRound, to: '/contacts', permission: 'contacts:view' },
   { label: 'Tasks', icon: SquareCheckBig, to: '/tasks', permission: 'tasks:view' },
-  { label: 'Deals', icon: Handshake, soon: true },
+  { label: 'Goals', icon: Target, to: '/goals' },
   { label: 'Campaigns', icon: Mail, soon: true },
   { label: 'Reports', icon: ChartColumn, soon: true },
 ];

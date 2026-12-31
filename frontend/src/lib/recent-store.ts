@@ -2,6 +2,7 @@ import {
   RELATED_TYPES,
   type CompanyDTO,
   type ContactDTO,
+  type DealDTO,
   type LeadDTO,
   type RelatedType,
 } from '@rankone/shared';
@@ -165,6 +166,14 @@ export const recentContact = (contact: ContactDTO): RecentEntry => ({
   title: contact.fullName,
   subtitle: join(contact.jobTitle, contact.company?.name) ?? contact.email,
   domain: null,
+});
+
+export const recentDeal = (deal: DealDTO): RecentEntry => ({
+  type: 'deal',
+  id: deal.id,
+  title: deal.title,
+  subtitle: join(deal.company?.name, deal.status === 'open' ? null : deal.status === 'won' ? 'Won' : 'Lost'),
+  domain: deal.company?.domain ?? null,
 });
 
 /** Drops a recent entry whose record turned out to be gone (deleted by someone else). */

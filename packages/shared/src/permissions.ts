@@ -19,6 +19,8 @@ export const PERMISSIONS = [
   'contacts:export',
   'deals:view',
   'deals:manage',
+  'deals:export',
+  'goals:manage',
   'tasks:view',
   'tasks:manage',
   'campaigns:view',
@@ -109,6 +111,18 @@ export const PERMISSION_GROUPS: PermissionGroup[] = [
     items: [
       { key: 'deals:view', label: 'View deals', description: 'See deals and the deal pipeline' },
       { key: 'deals:manage', label: 'Manage deals', description: 'Create, move, win or lose deals' },
+      { key: 'deals:export', label: 'Export deals', description: 'Download deal data' },
+    ],
+  },
+  {
+    key: 'goals',
+    label: 'Goals',
+    items: [
+      {
+        key: 'goals:manage',
+        label: 'Set goals for others',
+        description: 'Set goals for the workspace, teams and teammates in the role data scope',
+      },
     ],
   },
   {
@@ -144,7 +158,7 @@ export const PERMISSION_GROUPS: PermissionGroup[] = [
       {
         key: 'settings:manage',
         label: 'Manage settings',
-        description: 'Workspace name, statuses, custom fields and defaults',
+        description: 'Workspace name, statuses, pipelines, custom fields and defaults',
       },
       { key: 'billing:manage', label: 'Manage billing', description: 'Plans, payment methods and invoices' },
       { key: 'audit:view', label: 'View audit log', description: 'See security and admin events' },

@@ -1,12 +1,19 @@
-import { DATA_RESOURCE_LABELS, type DataResource } from '@rankone/shared';
+import {
+  DATA_RESOURCE_LABELS,
+  isImportResource,
+  type DataResource,
+  type ImportResource,
+} from '@rankone/shared';
 import { ChevronDown, FileDown, FileSpreadsheet, FileUp } from 'lucide-react';
 import { lazy, Suspense, useState, type ReactNode } from 'react';
 import { Button, type ButtonProps } from '@/components/ui/button';
 import { Menu, MenuContent, MenuItem, MenuLabel, MenuTrigger } from '@/components/ui/menu';
 import { usePermission } from '@/hooks/usePermission';
+import { useAuth } from '@/lib/auth-store';
+import { hasPermission } from '@/lib/permissions';
 import { formatNumber } from '@/lib/utils';
 import { exportFilters, useExport } from './export';
-import { DATA_PERMISSIONS } from './import-utils';
+import { EXPORT_PERMISSIONS, IMPORT_PERMISSIONS } from './import-utils';
 
 // The wizard and papaparse download only when someone starts an import.
 const loadImportDialog = () => import('./ImportDialog');
@@ -14,13 +21,18 @@ const ImportDialog = lazy(loadImportDialog);
 
 export const preloadImportDialog = () => void loadImportDialog();
 
+function useCanImport(resource: ImportResource | null): boolean {
+  const me = useAuth((s) => s.me);
+  return resource !== null && hasPermission(me, IMPORT_PERMISSIONS[resource]);
+}
+
 /** Mounts the lazy wizard on first open and keeps it mounted so it can animate closed. */
 function ImportDialogHost({
   resource,
   open,
   onOpenChange,
 }: {
-  resource: DataResource;
+  resource: ImportResource;
   open: boolean;
   onOpenChange: (open: boolean) => void;
 }) {
@@ -34,7 +46,10 @@ function ImportDialogHost({
   );
 }
 
-/** "Import & export" menu for a list header. Renders nothing without either permission. */
+/**
+ * "Import & export" menu for a list header. Renders nothing without either
+ * permission. Deals can't be imported yet, so theirs is just "Export".
+ */
 export function DataMenu({
   resource,
   filters,
@@ -46,13 +61,14 @@ export function DataMenu({
   /** Matching records, when known (labels the export and disables it at 0). */
   total?: number;
 }) {
-  const permissions = DATA_PERMISSIONS[resource];
-  const canImport = usePermission(permissions.import);
-  const canExport = usePermission(permissions.export);
+  const importable = isImportResource(resource) ? resource : null;
+  const canImport = useCanImport(importable);
+  const canExport = usePermission(EXPORT_PERMISSIONS[resource]);
   const [importOpen, setImportOpen] = useState(false);
   const exporter = useExport(resource);
   const plural = DATA_RESOURCE_LABELS[resource].plural;
   if (!canImport && !canExport) return null;
+  const label = canImport ? 'Import & export' : 'Export';
 
   const exportLabel =
     total === undefined
@@ -68,9 +84,9 @@ export function DataMenu({
             leftIcon={<FileSpreadsheet className="size-4" />}
             rightIcon={<ChevronDown className="size-3.5 opacity-60" />}
             loading={exporter.isPending}
-            aria-label="Import and export"
+            aria-label={canImport ? 'Import and export' : 'Export'}
           >
-            <span className="hidden md:inline">Import & export</span>
+            <span className="hidden md:inline">{label}</span>
           </Button>
         </MenuTrigger>
         <MenuContent className="w-60">
@@ -94,7 +110,9 @@ export function DataMenu({
           )}
         </MenuContent>
       </Menu>
-      {canImport && <ImportDialogHost resource={resource} open={importOpen} onOpenChange={setImportOpen} />}
+      {canImport && importable && (
+        <ImportDialogHost resource={importable} open={importOpen} onOpenChange={setImportOpen} />
+      )}
     </>
   );
 }
@@ -104,8 +122,8 @@ export function ImportButton({
   resource,
   children,
   ...props
-}: { resource: DataResource; children?: ReactNode } & Omit<ButtonProps, 'onClick'>) {
-  const canImport = usePermission(DATA_PERMISSIONS[resource].import);
+}: { resource: ImportResource; children?: ReactNode } & Omit<ButtonProps, 'onClick'>) {
+  const canImport = useCanImport(resource);
   const [open, setOpen] = useState(false);
   if (!canImport) return null;
   return (
